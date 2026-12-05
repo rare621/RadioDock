@@ -10,4 +10,5 @@ const invoke = async (name, ...args) => {
 contextBridge.exposeInMainWorld('api', {
   invoke,
   onProgress: (fn) => ipcRenderer.on('progress', (_e, msg) => fn(msg)),
+  onCloseRequest: (fn) => ipcRenderer.on('window:request-close', fn),
 });

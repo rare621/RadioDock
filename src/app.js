@@ -59,6 +59,7 @@ function show(view) {
   ind.style.width = `${active.offsetWidth}px`;
   ind.style.transform = `translateX(${active.offsetLeft - 4}px)`;
   if (view === 'backups') loadBackups();
+  if (view === 'repeaters') RepeaterFinder.show();
 }
 for (const b of document.querySelectorAll('.tab')) b.addEventListener('click', () => show(b.dataset.view));
 
@@ -180,10 +181,13 @@ $('#modelList').addEventListener('click', (e) => {
 // ---------- "get your radio ready" check ----------
 function radioReady(title, note) {
   // The radio's own instructions (some need buttons pressed) always show.
-  if (!note && localStorage.getItem('skipPrep') === '1') return Promise.resolve(true);
-  $('#prepTitle').textContent = title;
-  $('#prepNote').textContent = note || '';
-  $('#prepNote').classList.toggle('hidden', !note);
+  const driver = typeof note === 'object' && note !== null ? note : { text: note || '', hasSteps: false };
+  if (!driver.text && localStorage.getItem('skipPrep') === '1') return Promise.resolve(true);
+  $('#prepTitle').textContent = driver.hasSteps ? 'Before using your radio' : title;
+  $('#prepChecklist').classList.toggle('hidden', driver.hasSteps);
+  $('#prepNote').textContent = driver.text;
+  $('#prepNote').classList.toggle('hidden', !driver.text);
+  $('#prepSkipLabel').classList.toggle('hidden', !!driver.text);
   $('#prepSkip').checked = false;
   $('#prepSheet').classList.remove('hidden');
   return new Promise((resolve) => {
@@ -231,9 +235,12 @@ $('#modelPicked').addEventListener('click', (e) => {
 async function driverNote(model, which) {
   try {
     const p = await window.api.invoke('radio:prompts', model.id);
-    return [p.experimental && `Note: ${p.experimental}`, p.info, which === 'read' ? p.preDownload : p.preUpload]
-      .filter(Boolean).join('\n\n');
-  } catch { return ''; }
+    const steps = which === 'read' ? p.preDownload : p.preUpload;
+    return {
+      text: [p.experimental && `Note: ${p.experimental}`, p.info, steps].filter(Boolean).join('\n\n'),
+      hasSteps: !!steps,
+    };
+  } catch { return { text: '', hasSteps: false }; }
 }
 
 // ---------- read / open ----------
@@ -536,7 +543,19 @@ document.addEventListener('click', (e) => {
   const a = e.target.closest('[data-link]');
   if (a) { e.preventDefault(); window.api.invoke('link:open', a.dataset.link); }
 });
-window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
+window.api.onCloseRequest(() => {
+  if (!S.dirty || confirm('You have channel changes that have not been saved or sent to your radio. Close RadioDock anyway?'))
+    window.api.invoke('window:close').catch(() => {});
+});
+
+RepeaterFinder.init({
+  getRadio: () => S.radio,
+  getRows: () => S.rows,
+  setRows: (rows) => { S.rows = rows; changed(); },
+  showChannels: () => show('channels'),
+  toast,
+  channels: Channels,
+});
 
 function updateButtons() {
   const has = !!S.radio;

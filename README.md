@@ -1,6 +1,6 @@
-# RadioDock
+# RadioDock — simple two-way radio programming
 
-An easy Windows app for programming two-way radios: plug in the cable, press **Find my radio**, edit your channels in a simple list, and press **Send to radio**.
+An easy Windows app for programming two-way radios. Plug in the cable, press **Find my radio**, edit your channels in a simple list, and press **Send to radio**. It combines beginner-friendly channel editing with CHIRP radio drivers, backups, settings, and a repeater finder.
 
 RadioDock talks to radios using the drivers from [CHIRP](https://chirpmyradio.com), so it covers the 500+ radios CHIRP supports (Baofeng, Radioddity, BTECH, Quansheng, TIDRADIO, Retevis, Icom, Kenwood, Yaesu and more).
 
@@ -13,9 +13,21 @@ RadioDock talks to radios using the drivers from [CHIRP](https://chirpmyradio.co
 - **Channels**: one row per channel with Talk / Repeater / Listen buttons instead of offset codes, tone, power and width. Drag rows to reorder. Mistakes (a frequency the radio can't use, a name that's too long) show up right on the row.
 - **Send to radio** with a progress bar, or **Save file** (CHIRP-compatible `.img`).
 - **Backups**: every radio you read, by date, one click to open.
+- **Find Repeaters**: search US amateur repeaters by city, ZIP code, or approximate network location; view them on a map; check their frequencies and tones; then add or replace a channel and choose its position. Point to a repeater to see an illustrative 25-mile range circle, not a promise of coverage.
+- **Radio settings**: search and edit supported settings such as voice prompts, display and squelch.
 - Built-in fix for the Baofeng UV-17Pro family (UV-5G Plus, GM-5RH...) dropping bytes over the cable, which makes regular CHIRP fail with "not the amount of data we want".
 
-Coming next: plain-language radio settings (voice, display, squelch) and a repeater map.
+The repeater list is a dated, offline snapshot of open US amateur repeaters from [ARD-RepeaterList](https://github.com/nathanbreitsch/ARD-RepeaterList) (CC0-1.0). It may be incomplete or outdated; verify the frequency and tone with the repeater owner before transmitting. Map tiles and location lookup need an internet connection. **Use my location** asks first and uses an approximate network location, not GPS.
+
+## Screenshots
+
+![RadioDock's radio setup screen](docs/screenshots/radio-setup.png)
+
+![Find Repeaters with a map and estimated range circles](docs/screenshots/repeater-finder.png)
+
+![Example channel editor](docs/screenshots/channel-editor-example.png)
+
+The channel editor screenshot uses example channels.
 
 ## Run it from source
 

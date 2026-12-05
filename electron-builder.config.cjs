@@ -17,7 +17,7 @@ module.exports = {
   ],
   win: {
     target: [{ target: 'nsis', arch: ['x64'] }],
-    icon: 'build/res/icon.png',
+    icon: 'build/res/icon.ico',
   },
   nsis: {
     oneClick: false,
@@ -26,5 +26,7 @@ module.exports = {
     license: 'LICENSE',
     shortcutName: 'RadioDock',
     artifactName: 'RadioDock-Setup-${version}.exe',
+    installerIcon: 'build/res/icon.ico',
+    uninstallerIcon: 'build/res/icon.ico',
   },
 };

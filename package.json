@@ -1,7 +1,7 @@
 {
   "name": "radiodock",
   "productName": "RadioDock",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "An easy way to program two-way radios, built on CHIRP's radio drivers",
   "main": "main.js",
   "license": "GPL-3.0-or-later",
@@ -13,12 +13,15 @@
   "scripts": {
     "setup": "py -3 -m venv .venv && .venv/Scripts/python -m pip install -r backend/requirements.txt",
     "start": "electron .",
-    "test": "node --test test/*.test.js && .venv/Scripts/python test/bridge_smoke.py",
+    "test": "node --test test/*.test.js && node build/test-python.js",
     "build:python": "powershell -NoProfile -ExecutionPolicy Bypass -File build/build-python.ps1",
     "build:win": "electron-builder --config electron-builder.config.cjs --win --x64 --publish never"
   },
   "devDependencies": {
     "electron": "45.3.2",
     "electron-builder": "26.18.0"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4"
   }
 }

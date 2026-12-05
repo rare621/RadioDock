@@ -21,3 +21,9 @@ pyserial (BSD-3-Clause), requests (Apache-2.0), yattag (LGPL-2.1), suds (LGPL-3.
 ## Electron
 
 Electron is MIT licensed (https://github.com/electron/electron).
+
+## Repeater finder
+
+The bundled US amateur repeater snapshot is derived from [ARD-RepeaterList](https://github.com/nathanbreitsch/ARD-RepeaterList), which is released under CC0-1.0. It includes only entries marked open and operational at the time of the snapshot; listings can still be incomplete or outdated. Coverage circles are illustrative, not reported service areas.
+
+The map uses [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause; see `src/vendor/leaflet/LICENSE`) and on-demand map tiles from [OpenStreetMap](https://www.openstreetmap.org/copyright). Location search uses [Open-Meteo's geocoding service](https://open-meteo.com/en/docs/geocoding-api). The optional approximate location button uses ipwho.is and sends the user's IP address only after they agree in the app.

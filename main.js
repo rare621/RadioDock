@@ -146,6 +146,28 @@ handle('link:open', (url) => {
   if (/^https:\/\//.test(url)) shell.openExternal(url);
 });
 
+handle('repeaters:geocode', async (query) => {
+  const q = String(query || '').trim().slice(0, 100);
+  if (q.length < 2) throw new Error('Enter a city or ZIP code.');
+  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=en&format=json`;
+  const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+  if (!response.ok) throw new Error('Location search is unavailable.');
+  const data = await response.json();
+  return (data.results || []).filter((x) => x.country_code === 'US')
+    .map((x) => ({ name: [x.name, x.admin1].filter(Boolean).join(', '), lat: x.latitude, lon: x.longitude }));
+});
+handle('repeaters:list', () => JSON.parse(fs.readFileSync(path.join(__dirname, 'src', 'data', 'repeaters.json'), 'utf8')));
+handle('repeaters:whereami', async () => {
+  const response = await fetch('https://ipwho.is/', { signal: AbortSignal.timeout(10000) });
+  if (!response.ok) throw new Error('Could not find your approximate location.');
+  const x = await response.json();
+  if (!x.success || !Number.isFinite(x.latitude) || !Number.isFinite(x.longitude))
+    throw new Error('Could not find your approximate location.');
+  return { name: [x.city, x.region].filter(Boolean).join(', ') || 'Approximate location',
+    lat: x.latitude, lon: x.longitude };
+});
+handle('window:close', () => { if (win) win.destroy(); });
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1240, height: 820, minWidth: 980, minHeight: 640,
@@ -154,6 +176,12 @@ function createWindow() {
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#00000000', symbolColor: '#f4f5f7', height: 46 },
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+  });
+  win.webContents.setUserAgent(`${win.webContents.getUserAgent()} RadioDock/0.1.1 (+https://github.com/rare621/RadioDock)`);
+  win.on('close', (event) => {
+    if (win.webContents.isLoading()) return;
+    event.preventDefault();
+    win.webContents.send('window:request-close');
   });
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
 }

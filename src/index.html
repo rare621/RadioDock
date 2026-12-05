@@ -3,8 +3,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org">
   <title>RadioDock</title>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-view="radio">
@@ -15,6 +16,7 @@
       <span class="tab-indicator" id="tabIndicator"></span>
       <button class="tab active" data-view="radio">Radio</button>
       <button class="tab" data-view="channels">Channels</button>
+      <button class="tab" data-view="repeaters">Find Repeaters</button>
       <button class="tab" data-view="settings">Settings</button>
       <button class="tab" data-view="backups">Backups</button>
       <button class="tab" data-view="about">About</button>
@@ -83,6 +85,30 @@
             <button class="ghost big" id="goSettings">Radio settings</button>
           </div>
           <button class="link" data-goto="1">Start over with another radio</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Repeater finder -->
+    <section class="view hidden" id="view-repeaters">
+      <div class="toolbar repeater-toolbar">
+        <div><h2>Find repeaters</h2><div class="sub">Search US amateur repeaters and add one to your radio in a few clicks.</div></div>
+        <div class="repeater-location">
+          <input id="repLocation" placeholder="City or ZIP code" aria-label="City or ZIP code">
+          <button class="primary" id="repSearch">Search</button>
+          <button class="ghost" id="repNearMe" title="Uses your approximate network location">Use my location</button>
+        </div>
+      </div>
+      <div class="repeater-content">
+        <div class="repeater-sidebar">
+          <div class="repeater-search"><input id="repFilter" placeholder="Filter by call sign, city or frequency" aria-label="Filter repeaters"></div>
+          <div class="repeater-count" id="repCount">Loading repeaters…</div>
+          <div class="repeater-results" id="repResults"></div>
+          <div class="repeater-source">Open US amateur repeater data from <a href="#" data-link="https://github.com/nathanbreitsch/ARD-RepeaterList">ARD-RepeaterList</a>. Listings may be incomplete or outdated.</div>
+        </div>
+        <div class="repeater-map-wrap">
+          <div id="repeaterMap" role="application" aria-label="Repeater map"></div>
+          <div class="repeater-map-note"><span class="coverage-dot"></span> Point to a repeater to see its illustrative 25-mile range. Actual coverage depends on terrain, antennas and power.</div>
         </div>
       </div>
     </section>
@@ -176,18 +202,33 @@
   <div class="sheet-backdrop hidden" id="prepSheet">
     <div class="sheet">
       <h3 id="prepTitle">Get your radio ready</h3>
-      <ol class="checklist">
+      <ol class="checklist" id="prepChecklist">
         <li><b>Plug the cable in all the way.</b> On most radios it clicks in twice. A half-pushed plug is the #1 reason radios don't answer.</li>
         <li><b>Turn the radio on.</b></li>
         <li><b>Turn the volume knob all the way up.</b> On many radios the knob is also the power switch, and low volume can block the cable.</li>
         <li><b>Pick an empty, quiet channel.</b> If someone talks on the channel while it's connected, the radio can stop answering the PC.</li>
       </ol>
       <div class="driver-note hidden" id="prepNote"></div>
-      <label class="check"><input type="checkbox" id="prepSkip"> Don't show this again</label>
+      <label class="check" id="prepSkipLabel"><input type="checkbox" id="prepSkip"> Don't show general tips again</label>
       <div class="sheet-actions">
         <button class="ghost" id="prepCancel">Cancel</button>
         <button class="primary" id="prepGo">My radio is ready</button>
       </div>
+    </div>
+  </div>
+
+  <div class="sheet-backdrop hidden" id="repSheet">
+    <div class="sheet repeater-sheet">
+      <h3 id="repSheetTitle">Add repeater</h3>
+      <div class="repeater-detail" id="repSheetDetail"></div>
+      <div class="repeater-action-choice">
+        <label><input type="radio" name="repAction" value="add" checked> Add a new channel</label>
+        <label><input type="radio" name="repAction" value="replace"> Replace an existing channel</label>
+      </div>
+      <label class="repeater-field" id="repPositionWrap">Place it after <select id="repPosition"></select></label>
+      <label class="repeater-field hidden" id="repReplaceWrap">Replace channel <select id="repReplace"></select></label>
+      <p class="hint">Changes stay in RadioDock until you save the file or send it to your radio. Transmit only on frequencies you are licensed to use.</p>
+      <div class="sheet-actions"><button class="ghost" id="repCancel">Cancel</button><button class="primary" id="repCommit">Add to channels</button></div>
     </div>
   </div>
 
@@ -204,6 +245,8 @@
   <div class="toast hidden" id="toast"></div>
 
   <script src="channels.js"></script>
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="repeater-finder.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
