@@ -1,0 +1,14 @@
+node_modules/
+.venv/
+dist/
+__pycache__/
+*.pyc
+out.txt
+err.txt
+# Never commit keys or local settings (RepeaterBook API key etc.)
+.env
+.env.*
+secrets*.json
+config.local.json
+# Radio images can hold someone's private channel list
+*.img

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<!-- RadioDock - SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <title>RadioDock</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-view="radio">
+  <div class="ambient"></div>
+  <header class="titlebar">
+    <div class="brand"><span class="brand-mark">RD</span><span class="brand-name">RadioDock</span></div>
+    <nav class="tabs" id="tabs">
+      <span class="tab-indicator" id="tabIndicator"></span>
+      <button class="tab active" data-view="radio">Radio</button>
+      <button class="tab" data-view="channels">Channels</button>
+      <button class="tab" data-view="backups">Backups</button>
+      <button class="tab" data-view="about">About</button>
+    </nav>
+  </header>
+
+  <main class="content">
+    <!-- Radio -->
+    <section class="view" id="view-radio">
+      <div class="hero">
+        <h1>Plug in your radio</h1>
+        <p class="sub">Use your programming cable, turn the radio on, and turn the volume up a little.</p>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <div class="step">1</div>
+          <h3>Cable</h3>
+          <div class="row">
+            <select id="portSelect"></select>
+            <button class="ghost" id="portRefresh" title="Look again">Refresh</button>
+          </div>
+          <p class="hint" id="portHint"></p>
+        </div>
+        <div class="card">
+          <div class="step">2</div>
+          <h3>Radio</h3>
+          <div class="model-picked" id="modelPicked">No radio chosen yet</div>
+          <div class="row">
+            <button class="primary" id="detectBtn">Find my radio</button>
+            <button class="ghost" id="pickBtn">Choose from list</button>
+          </div>
+          <p class="hint">Finding it may make the radio beep or restart. That's normal.</p>
+        </div>
+        <div class="card">
+          <div class="step">3</div>
+          <h3>Get its channels</h3>
+          <div class="row">
+            <button class="primary" id="readBtn" disabled>Read from radio</button>
+            <button class="ghost" id="openBtn">Open a file</button>
+          </div>
+          <p class="hint">A backup is saved every time you read a radio.</p>
+        </div>
+      </div>
+      <div class="status-card hidden" id="loadedCard"></div>
+    </section>
+
+    <!-- Channels -->
+    <section class="view hidden" id="view-channels">
+      <div class="toolbar">
+        <div>
+          <h2 id="chTitle">Channels</h2>
+          <div class="sub" id="chSub">Read a radio or open a file first.</div>
+        </div>
+        <div class="toolbar-actions">
+          <button class="ghost" id="allHighBtn" disabled>All on high power</button>
+          <button class="ghost" id="saveBtn" disabled>Save file</button>
+          <button class="primary" id="sendBtn" disabled>Send to radio</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="channels" id="chTable">
+          <thead>
+            <tr><th></th><th>#</th><th>Name</th><th>Frequency</th><th>Type</th><th>Repeater input</th><th>Tone</th><th>Power</th><th>Width</th><th></th></tr>
+          </thead>
+          <tbody id="chBody"></tbody>
+        </table>
+        <button class="add-row" id="addBtn" disabled>+ Add a channel</button>
+      </div>
+    </section>
+
+    <!-- Backups -->
+    <section class="view hidden" id="view-backups">
+      <div class="toolbar">
+        <div>
+          <h2>Backups</h2>
+          <div class="sub">Every radio you read is saved here first, so you can always go back.</div>
+        </div>
+        <div class="toolbar-actions"><button class="ghost" id="revealBackups">Open folder</button></div>
+      </div>
+      <div class="list" id="backupList"></div>
+    </section>
+
+    <!-- About -->
+    <section class="view hidden" id="view-about">
+      <div class="toolbar"><div><h2>About RadioDock</h2><div class="sub">An easy way to program two-way radios.</div></div></div>
+      <div class="about">
+        <p>RadioDock is free software: you can redistribute it and/or modify it under the terms of the
+          <a href="#" data-link="https://www.gnu.org/licenses/gpl-3.0.html">GNU General Public License, version 3</a> or later.
+          It comes with no warranty.</p>
+        <p><b>Radio drivers from the CHIRP project.</b> RadioDock talks to radios using the drivers of
+          <a href="#" data-link="https://chirpmyradio.com">CHIRP</a>, copyright Dan Smith and the CHIRP contributors,
+          also under the GPL. RadioDock is not made by or affiliated with the CHIRP project.</p>
+        <p>Changes RadioDock makes to how drivers behave (such as the retry fix for the UV-5G Plus family) live in RadioDock's own
+          <code>backend/fixes</code> folder. CHIRP's files are not edited.</p>
+        <p>Source code: <a href="#" data-link="https://github.com/rare621/RadioDock">github.com/rare621/RadioDock</a></p>
+        <p class="warn">Only transmit on frequencies you are licensed for. GMRS needs an FCC GMRS license; ham repeaters need an amateur license.
+          Listen-only channels never transmit.</p>
+        <p class="hint" id="engineInfo"></p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Model picker -->
+  <div class="sheet-backdrop hidden" id="pickerSheet">
+    <div class="sheet">
+      <h3>Which radio do you have?</h3>
+      <input id="modelSearch" placeholder="Type a brand or model, like UV-5R" autocomplete="off">
+      <div class="model-list" id="modelList"></div>
+      <div class="sheet-actions"><button class="ghost" id="pickerClose">Cancel</button></div>
+    </div>
+  </div>
+
+  <!-- Progress -->
+  <div class="sheet-backdrop hidden" id="busySheet">
+    <div class="sheet busy">
+      <h3 id="busyTitle">Working…</h3>
+      <div class="bar"><span id="busyBar"></span></div>
+      <p class="hint" id="busyMsg"></p>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="channels.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

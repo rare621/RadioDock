@@ -1,0 +1,364 @@
+// RadioDock - SPDX-License-Identifier: GPL-3.0-or-later
+/* global Channels */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const S = {
+  ports: [], port: localStorage.getItem('port') || '',
+  models: [], model: null,
+  radio: null,      // info from the engine: model, features, memories
+  rows: [],         // channel rows being edited
+  dirty: false,
+  busy: false,
+};
+
+// ---------- helpers ----------
+function toast(text, kind = '') {
+  const t = $('#toast');
+  t.textContent = text; t.className = `toast ${kind}`;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.add('hidden'), 4200);
+}
+
+async function busy(title, fn) {
+  S.busy = true;
+  $('#busyTitle').textContent = title;
+  $('#busyMsg').textContent = '';
+  $('#busyBar').style.width = '0%';
+  $('#busySheet').classList.remove('hidden');
+  try { return await fn(); } finally {
+    S.busy = false;
+    $('#busySheet').classList.add('hidden');
+    updateButtons();
+  }
+}
+
+window.api.onProgress((p) => {
+  if (typeof p.pct === 'number') $('#busyBar').style.width = `${Math.max(2, p.pct)}%`;
+  if (p.msg) $('#busyMsg').textContent = p.msg;
+});
+
+function modelLabel(m) { return m ? `${m.vendor} ${m.model}${m.variant ? ' ' + m.variant : ''}` : ''; }
+
+// ---------- tabs ----------
+function show(view) {
+  document.body.dataset.view = view;
+  for (const b of document.querySelectorAll('.tab')) b.classList.toggle('active', b.dataset.view === view);
+  for (const v of document.querySelectorAll('.view')) v.classList.toggle('hidden', v.id !== `view-${view}`);
+  const active = document.querySelector('.tab.active');
+  const ind = $('#tabIndicator');
+  ind.style.width = `${active.offsetWidth}px`;
+  ind.style.transform = `translateX(${active.offsetLeft - 4}px)`;
+  if (view === 'backups') loadBackups();
+}
+for (const b of document.querySelectorAll('.tab')) b.addEventListener('click', () => show(b.dataset.view));
+
+// ---------- cable ----------
+async function loadPorts(quiet) {
+  try { S.ports = await window.api.invoke('radio:ports'); } catch (e) { if (!quiet) toast(e.message, 'bad'); return; }
+  const sel = $('#portSelect');
+  const cables = S.ports.filter((p) => p.likelyCable);
+  if (!S.ports.some((p) => p.device === S.port)) S.port = (cables[0] || S.ports.find((p) => p.usb) || S.ports[0] || {}).device || '';
+  sel.innerHTML = S.ports.length
+    ? S.ports.map((p) => `<option value="${esc(p.device)}" ${p.device === S.port ? 'selected' : ''}>${esc(p.description)}${p.likelyCable ? ' - radio cable' : ''}</option>`).join('')
+    : '<option value="">No cable found</option>';
+  const cur = S.ports.find((p) => p.device === S.port);
+  $('#portHint').textContent = !S.ports.length
+    ? 'Plug the cable into the PC. If it still does not show, the cable driver may be missing.'
+    : cur && cur.likelyCable ? `Found your ${cur.chip} programming cable.` : 'Pick the port your programming cable is on.';
+  updateButtons();
+}
+$('#portSelect').addEventListener('change', (e) => { S.port = e.target.value; localStorage.setItem('port', S.port); loadPorts(true); });
+$('#portRefresh').addEventListener('click', () => loadPorts());
+setInterval(() => { if (!S.busy) loadPorts(true); }, 4000);
+
+// ---------- radio model ----------
+function setModel(m) {
+  S.model = m;
+  if (m) localStorage.setItem('model', m.id);
+  $('#modelPicked').innerHTML = m ? `<b>${esc(modelLabel(m))}</b>` : 'No radio chosen yet';
+  updateButtons();
+}
+
+function renderModelList(filter = '') {
+  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = S.models.filter((m) => {
+    const hay = `${m.vendor} ${m.model} ${m.variant}`.toLowerCase().replace(/[-_]/g, '');
+    return words.every((w) => hay.includes(w.replace(/[-_]/g, '')));
+  }).slice(0, 200);
+  $('#modelList').innerHTML = list.map((m) => `<button class="model-item" data-id="${esc(m.id)}">
+      <span class="vendor">${esc(m.vendor)}</span><span class="name">${esc(m.model)} ${esc(m.variant)}</span>${m.popular ? '<span class="pill">Popular</span>' : ''}
+    </button>`).join('') || '<p class="hint">No radio matches that. Try just the model number.</p>';
+}
+async function ensureModels() {
+  if (!S.models.length) S.models = await window.api.invoke('radio:models');
+}
+$('#pickBtn').addEventListener('click', async () => {
+  try { await ensureModels(); } catch (e) { return toast(e.message, 'bad'); }
+  $('#pickerSheet').classList.remove('hidden');
+  $('#modelSearch').value = '';
+  renderModelList();
+  $('#modelSearch').focus();
+});
+$('#modelSearch').addEventListener('input', (e) => renderModelList(e.target.value));
+$('#pickerClose').addEventListener('click', () => $('#pickerSheet').classList.add('hidden'));
+$('#modelList').addEventListener('click', (e) => {
+  const b = e.target.closest('.model-item');
+  if (!b) return;
+  setModel(S.models.find((m) => m.id === b.dataset.id));
+  $('#pickerSheet').classList.add('hidden');
+});
+
+$('#detectBtn').addEventListener('click', async () => {
+  if (!S.port) return toast('Plug in the programming cable first.', 'bad');
+  try {
+    const r = await busy('Finding your radio…', () => window.api.invoke('radio:detect', S.port));
+    if (!r.found) {
+      toast('No answer from the radio. Check it is on and the cable is pushed in all the way, or choose it from the list.', 'bad');
+      return;
+    }
+    setModel(r.candidates[0]);
+    if (r.candidates.length > 1) {
+      $('#modelPicked').innerHTML = `<b>${esc(modelLabel(r.candidates[0]))}</b>
+        <div class="hint">Radios that answer the same way: ${r.candidates.slice(1, 6).map((c) => `<a href="#" data-pick="${esc(c.id)}">${esc(modelLabel(c))}</a>`).join(', ')}</div>`;
+      S.candidates = r.candidates;
+    }
+    toast(`Found it: ${modelLabel(r.candidates[0])}`, 'good');
+  } catch (e) { toast(e.message, 'bad'); }
+});
+$('#modelPicked').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-pick]');
+  if (!a) return;
+  e.preventDefault();
+  const m = (S.candidates || []).find((c) => c.id === a.dataset.pick);
+  if (m) setModel(m);
+});
+
+// ---------- read / open ----------
+function loaded(info, how) {
+  S.radio = info;
+  S.rows = info.memories.filter((m) => !m.empty && !m.error).map(Channels.toRow);
+  S.dirty = false;
+  const n = S.rows.length;
+  $('#loadedCard').classList.remove('hidden');
+  $('#loadedCard').innerHTML = `<div><b>${esc(modelLabel(info.model))}</b> · ${n} channel${n === 1 ? '' : 's'} ${how}</div>
+    ${info.backup ? `<div class="hint">Backup saved: ${esc(info.backup.split(/[\\/]/).pop())}</div>` : ''}
+    <button class="primary" id="goChannels">Edit channels</button>`;
+  $('#goChannels').addEventListener('click', () => show('channels'));
+  if (!S.model || S.model.id !== info.model.id) setModel(info.model);
+  renderChannels();
+}
+
+$('#readBtn').addEventListener('click', async () => {
+  try {
+    const info = await busy(`Reading ${modelLabel(S.model)}…`, () => window.api.invoke('radio:download', S.port, S.model.id));
+    loaded(info, 'read from the radio');
+    toast('Got the channels from your radio.', 'good');
+    show('channels');
+  } catch (e) { toast(e.message, 'bad'); }
+});
+async function openFile(file) {
+  try {
+    const info = await window.api.invoke('file:open', file);
+    if (!info) return;
+    loaded(info, 'from a file');
+    show('channels');
+  } catch (e) { toast(e.message, 'bad'); }
+}
+$('#openBtn').addEventListener('click', () => openFile());
+
+// ---------- channels ----------
+const TONES = [67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0, 103.5, 107.2, 110.9, 114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 151.4, 156.7, 159.8, 162.2, 165.5, 167.9, 171.3, 173.8, 177.3, 179.9, 183.5, 186.2, 189.9, 192.8, 196.6, 199.5, 203.5, 206.5, 210.7, 218.1, 225.7, 229.1, 233.6, 241.8, 250.3, 254.1];
+
+function rowProblems(r) { return Channels.checkRow(r, S.radio && S.radio.features); }
+
+function renderChannels() {
+  const f = S.radio && S.radio.features;
+  $('#chTitle').textContent = S.radio ? modelLabel(S.radio.model) : 'Channels';
+  $('#chSub').textContent = S.radio
+    ? `${S.rows.length} channels${f && f.nameLength ? ` · names up to ${f.nameLength} letters` : ''}${S.dirty ? ' · changes not sent yet' : ''}`
+    : 'Read a radio or open a file first.';
+  const tones = (f && f.tones && f.tones.length ? f.tones : TONES);
+  const power = (f && f.power) || [];
+  const modes = ((f && f.modes) || []).filter((m) => m === 'FM' || m === 'NFM');
+  $('#chBody').innerHTML = S.rows.map((r, i) => {
+    const probs = rowProblems(r);
+    const bad = probs.find((p) => p.level === 'error');
+    return `<tr data-i="${i}" draggable="true" class="${bad ? 'has-error' : ''}">
+      <td class="grip" title="Drag to move">⋮⋮</td>
+      <td class="num">${r.number}</td>
+      <td><input class="name" data-k="name" value="${esc(r.name)}" maxlength="${f && f.nameLength ? Math.max(f.nameLength, 1) : 16}" spellcheck="false"></td>
+      <td><input class="freq" data-k="rx" value="${esc(r.rx)}" spellcheck="false"></td>
+      <td><div class="seg" data-k="kind">
+        ${['talk', 'repeater', 'listen'].map((k) => `<button data-v="${k}" class="${r.kind === k ? 'on' : ''}">${{ talk: 'Talk', repeater: 'Repeater', listen: 'Listen' }[k]}</button>`).join('')}
+      </div></td>
+      <td>${r.kind === 'repeater' ? `<input class="freq" data-k="tx" value="${esc(r.tx)}" spellcheck="false">` : '<span class="muted">-</span>'}</td>
+      <td>${r.advanced ? '<span class="muted" title="Set in another program; kept as it is">Advanced</span>'
+        : `<select data-k="tone"><option value="">None</option>${tones.map((t) => `<option ${Number(r.tone) === t ? 'selected' : ''}>${t.toFixed(1)}</option>`).join('')}</select>`}</td>
+      <td>${power.length ? `<select data-k="power">${power.map((p) => `<option ${p === r.power ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>` : '<span class="muted">-</span>'}</td>
+      <td>${modes.length > 1 ? `<select data-k="mode">${modes.map((m) => `<option value="${m}" ${m === r.mode ? 'selected' : ''}>${m === 'NFM' ? 'Narrow' : 'Wide'}</option>`).join('')}</select>` : `<span class="muted">${esc(r.mode || '')}</span>`}</td>
+      <td><button class="icon-btn" data-del title="Remove channel">✕</button></td>
+    </tr>${probs.length ? `<tr class="probs"><td></td><td colspan="9">${probs.map((p) => `<span class="${p.level}">${esc(p.message)}</span>`).join('')}</td></tr>` : ''}`;
+  }).join('');
+  updateButtons();
+}
+
+function changed() { S.dirty = true; renderChannels(); }
+
+$('#chBody').addEventListener('change', (e) => {
+  const tr = e.target.closest('tr[data-i]');
+  if (!tr) return;
+  const r = S.rows[Number(tr.dataset.i)];
+  const k = e.target.dataset.k;
+  if (!k) return;
+  r[k] = e.target.value;
+  changed();
+});
+$('#chBody').addEventListener('click', (e) => {
+  const tr = e.target.closest('tr[data-i]');
+  if (!tr) return;
+  const i = Number(tr.dataset.i);
+  const segBtn = e.target.closest('.seg button');
+  if (segBtn) {
+    const r = S.rows[i];
+    r.kind = segBtn.dataset.v;
+    if (r.kind === 'repeater' && !r.tx) {
+      const rx = Channels.parseMHz(r.rx);
+      // GMRS repeaters listen 5 MHz up; ham 2 m is +/-0.6, 70 cm is +5.
+      if (rx) r.tx = Channels.fmtMHz(rx >= 400e6 ? rx + 5e6 : rx + 0.6e6);
+    }
+    return changed();
+  }
+  if (e.target.closest('[data-del]')) {
+    S.rows.splice(i, 1);
+    changed();
+  }
+});
+
+// Drag to reorder: the set of channel numbers stays, the order changes.
+let dragFrom = null;
+$('#chBody').addEventListener('dragstart', (e) => {
+  const tr = e.target.closest('tr[data-i]');
+  if (!tr || e.target.tagName === 'INPUT') return;
+  dragFrom = Number(tr.dataset.i);
+  tr.classList.add('dragging');
+});
+$('#chBody').addEventListener('dragover', (e) => { if (dragFrom != null) e.preventDefault(); });
+$('#chBody').addEventListener('drop', (e) => {
+  e.preventDefault();
+  const tr = e.target.closest('tr[data-i]');
+  if (dragFrom == null || !tr) return;
+  const to = Number(tr.dataset.i);
+  const numbers = S.rows.map((r) => r.number);
+  const [moved] = S.rows.splice(dragFrom, 1);
+  S.rows.splice(to, 0, moved);
+  S.rows = Channels.renumber(S.rows, numbers);
+  dragFrom = null;
+  changed();
+});
+$('#chBody').addEventListener('dragend', () => { dragFrom = null; });
+
+$('#addBtn').addEventListener('click', () => {
+  const f = S.radio.features;
+  const n = Channels.freeNumber(S.rows, f);
+  if (n == null) return toast('This radio has no free channel slots left.', 'bad');
+  S.rows.push({ number: n, name: '', rx: '', kind: 'talk', tx: '', tone: '', toneMode: 'TSQL', advanced: false,
+    power: f.power[0] || null, mode: f.modes.includes('FM') ? 'FM' : f.modes[0] });
+  S.rows.sort((a, b) => a.number - b.number);
+  changed();
+  const inputs = document.querySelectorAll('#chBody tr[data-i] input.name');
+  const idx = S.rows.findIndex((r) => r.number === n);
+  if (inputs[idx]) inputs[idx].focus();
+});
+
+$('#allHighBtn').addEventListener('click', () => {
+  const p = S.radio.features.power;
+  if (!p.length) return;
+  const high = p.find((x) => /high/i.test(x)) || p[0];
+  for (const r of S.rows) r.power = high;
+  changed();
+  toast(`All channels set to ${high} power.`);
+});
+
+async function pushChannels() {
+  const errors = S.rows.filter((r) => rowProblems(r).some((p) => p.level === 'error'));
+  if (errors.length) throw new Error(`Fix the ${errors.length} channel${errors.length === 1 ? '' : 's'} marked in red first.`);
+  const mems = S.rows.map((r) => Channels.fromRow(r, S.radio.features));
+  const info = await window.api.invoke('radio:setMemories', mems);
+  const bad = (info.problems || []).filter((p) => p.level === 'error');
+  if (bad.length) {
+    S.radio = info;
+    throw new Error(`The radio refused channel ${bad.map((b) => b.number).join(', ')}: ${bad[0].messages[0]}`);
+  }
+  S.radio = info;
+  return info;
+}
+
+$('#sendBtn').addEventListener('click', async () => {
+  if (!S.port) return toast('Plug in the programming cable first.', 'bad');
+  try {
+    await busy(`Sending to ${modelLabel(S.radio.model)}…`, async () => {
+      await pushChannels();
+      await window.api.invoke('radio:upload', S.port);
+    });
+    S.dirty = false;
+    renderChannels();
+    toast('Done! Your radio has the new channels.', 'good');
+  } catch (e) { toast(e.message, 'bad'); }
+});
+
+$('#saveBtn').addEventListener('click', async () => {
+  try {
+    await pushChannels();
+    const r = await window.api.invoke('file:save', modelLabel(S.radio.model));
+    if (r) toast(`Saved ${r.path.split(/[\\/]/).pop()}`, 'good');
+  } catch (e) { toast(e.message, 'bad'); }
+});
+
+// ---------- backups ----------
+async function loadBackups() {
+  let list = [];
+  try { list = await window.api.invoke('backups:list'); } catch (e) { toast(e.message, 'bad'); }
+  $('#backupList').innerHTML = list.length ? list.map((b) => `<div class="list-item">
+      <div><b>${esc(b.name.replace(/_\d{8}-\d{6}\.img$/, '').replace(/[_-]+/g, ' '))}</b>
+      <div class="hint">${new Date(b.time).toLocaleString()}</div></div>
+      <button class="ghost" data-open="${esc(b.path)}">Open</button>
+    </div>`).join('') : '<p class="hint">No backups yet. They appear here after you read a radio.</p>';
+}
+$('#backupList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-open]');
+  if (b) openFile(b.dataset.open);
+});
+$('#revealBackups').addEventListener('click', () => window.api.invoke('backups:reveal'));
+
+// ---------- misc ----------
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-link]');
+  if (a) { e.preventDefault(); window.api.invoke('link:open', a.dataset.link); }
+});
+window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+function updateButtons() {
+  const has = !!S.radio;
+  $('#readBtn').disabled = !S.port || !S.model || S.busy;
+  $('#detectBtn').disabled = !S.port || S.busy;
+  $('#sendBtn').disabled = !has || !S.port || S.busy;
+  $('#saveBtn').disabled = !has || S.busy;
+  $('#addBtn').disabled = !has;
+  $('#allHighBtn').disabled = !has || !(S.radio.features.power || []).length;
+}
+
+(async function init() {
+  show('radio');
+  loadPorts(true);
+  try {
+    const ready = await window.api.invoke('engine:ready');
+    $('#engineInfo').textContent = `Radio engine ready: ${ready.drivers} radio drivers loaded.`;
+    await ensureModels();
+    const last = localStorage.getItem('model');
+    if (last) setModel(S.models.find((m) => m.id === last) || null);
+  } catch (e) {
+    toast(e.message, 'bad');
+    $('#engineInfo').textContent = e.message;
+  }
+})();

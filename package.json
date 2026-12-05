@@ -1,0 +1,18 @@
+{
+  "name": "radiodock",
+  "productName": "RadioDock",
+  "version": "0.1.0",
+  "description": "An easy way to program two-way radios, built on CHIRP's radio drivers",
+  "main": "main.js",
+  "license": "GPL-3.0-or-later",
+  "author": "rare621",
+  "repository": { "type": "git", "url": "https://github.com/rare621/RadioDock.git" },
+  "scripts": {
+    "setup": "py -3 -m venv .venv && .venv/Scripts/python -m pip install -r backend/requirements.txt",
+    "start": "electron .",
+    "test": "node --test test/*.test.js && .venv/Scripts/python test/bridge_smoke.py"
+  },
+  "devDependencies": {
+    "electron": "45.3.2"
+  }
+}

@@ -1,0 +1,154 @@
+// RadioDock - an easy radio programmer built on CHIRP's drivers
+// Copyright (C) 2026 RadioDock contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const readline = require('readline');
+
+let win = null;
+let bridge = null;
+let nextId = 1;
+const pending = new Map();
+let bridgeReady = null;
+
+// The Python that runs CHIRP's drivers: the one shipped with the app, then a
+// development virtualenv, then whatever Python the PC has.
+function pythonCommand() {
+  if (process.env.RADIODOCK_PYTHON) return [process.env.RADIODOCK_PYTHON, []];
+  const shipped = process.resourcesPath && path.join(process.resourcesPath, 'python', 'python.exe');
+  if (shipped && fs.existsSync(shipped)) return [shipped, []];
+  const venv = path.join(__dirname, '.venv', 'Scripts', 'python.exe');
+  if (fs.existsSync(venv)) return [venv, []];
+  return ['py', ['-3']];
+}
+
+function bridgeScript() {
+  const shipped = process.resourcesPath && path.join(process.resourcesPath, 'backend', 'bridge.py');
+  if (app.isPackaged && shipped && fs.existsSync(shipped)) return shipped;
+  return path.join(__dirname, 'backend', 'bridge.py');
+}
+
+function chirpDir() {
+  const shipped = process.resourcesPath && path.join(process.resourcesPath, 'chirp');
+  if (app.isPackaged && shipped && fs.existsSync(shipped)) return shipped;
+  return path.join(__dirname, 'vendor', 'chirp');
+}
+
+function startBridge() {
+  const [cmd, pre] = pythonCommand();
+  bridge = spawn(cmd, [...pre, bridgeScript()], {
+    windowsHide: true,
+    env: { ...process.env, RADIODOCK_CHIRP: chirpDir(), PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' },
+  });
+  bridgeReady = new Promise((resolve, reject) => {
+    const rl = readline.createInterface({ input: bridge.stdout });
+    rl.on('line', (line) => {
+      let msg;
+      try { msg = JSON.parse(line); } catch { return; }
+      if (msg.event === 'ready') return resolve(msg);
+      if (msg.event === 'progress') {
+        if (win) win.webContents.send('progress', msg);
+        return;
+      }
+      const p = pending.get(msg.id);
+      if (!p) return;
+      pending.delete(msg.id);
+      if (msg.ok) p.resolve(msg.result); else p.reject(new Error(msg.error));
+    });
+    bridge.on('error', (e) => reject(new Error(`Could not start the radio engine (Python): ${e.message}`)));
+    bridge.on('exit', (code) => {
+      for (const p of pending.values()) p.reject(new Error('The radio engine stopped unexpectedly.'));
+      pending.clear();
+      bridge = null;
+      reject(new Error(`The radio engine exited (${code}).`));
+    });
+  });
+  bridge.stderr.on('data', (d) => process.stderr.write(d));
+}
+
+async function call(cmd, args = {}) {
+  if (!bridge) startBridge();
+  await bridgeReady;
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    bridge.stdin.write(JSON.stringify({ id, cmd, args }) + '\n');
+  });
+}
+
+const backupDir = () => path.join(app.getPath('documents'), 'RadioDock', 'Backups');
+const profileDir = () => path.join(app.getPath('documents'), 'RadioDock', 'Radios');
+
+function handle(name, fn) {
+  ipcMain.handle(name, async (_e, ...args) => {
+    try { return { ok: true, value: await fn(...args) }; } catch (e) { return { ok: false, error: e.message }; }
+  });
+}
+
+handle('engine:ready', async () => { if (!bridge) startBridge(); return bridgeReady; });
+handle('radio:models', () => call('models'));
+handle('radio:ports', () => call('ports'));
+handle('radio:detect', (port) => call('detect', { port }));
+handle('radio:download', (port, model) => call('download', { port, model, backupDir: backupDir() }));
+handle('radio:upload', (port) => call('upload', { port }));
+handle('radio:setMemories', (memories) => call('setMemories', { memories }));
+handle('radio:check', (mem) => call('check', mem));
+handle('radio:info', () => call('info'));
+handle('file:open', async (file) => {
+  if (!file) {
+    const r = await dialog.showOpenDialog(win, {
+      title: 'Open a radio file', defaultPath: profileDir(),
+      filters: [{ name: 'Radio files', extensions: ['img'] }, { name: 'All files', extensions: ['*'] }],
+      properties: ['openFile'],
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    file = r.filePaths[0];
+  }
+  return call('open', { path: file });
+});
+handle('file:save', async (suggested) => {
+  fs.mkdirSync(profileDir(), { recursive: true });
+  const r = await dialog.showSaveDialog(win, {
+    title: 'Save radio file',
+    defaultPath: path.join(profileDir(), (suggested || 'My radio').replace(/[\\/:*?"<>|]/g, '-') + '.img'),
+    filters: [{ name: 'Radio files', extensions: ['img'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  return call('save', { path: r.filePath });
+});
+handle('backups:list', () => {
+  const dir = backupDir();
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((n) => /\.img$/i.test(n)); } catch {}
+  return names.map((n) => {
+    const st = fs.statSync(path.join(dir, n));
+    return { name: n, path: path.join(dir, n), time: st.mtimeMs, size: st.size };
+  }).sort((a, b) => b.time - a.time);
+});
+handle('backups:reveal', (file) => shell.showItemInFolder(file || backupDir()));
+handle('link:open', (url) => {
+  if (/^https:\/\//.test(url)) shell.openExternal(url);
+});
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1240, height: 820, minWidth: 980, minHeight: 640,
+    backgroundColor: '#08090b',
+    title: 'RadioDock',
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#00000000', symbolColor: '#f4f5f7', height: 46 },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+  });
+  win.loadFile(path.join(__dirname, 'src', 'index.html'));
+}
+
+app.whenReady().then(() => {
+  startBridge();
+  createWindow();
+});
+app.on('window-all-closed', () => {
+  if (bridge) try { bridge.kill(); } catch {}
+  app.quit();
+});

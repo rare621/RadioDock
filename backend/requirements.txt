@@ -1,0 +1,7 @@
+# What CHIRP's drivers need (see vendor/chirp/pyproject.toml). No wxPython:
+# RadioDock has its own window.
+pyserial
+requests
+yattag
+suds
+lark
