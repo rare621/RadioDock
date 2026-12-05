@@ -65,7 +65,10 @@ function startBridge() {
       reject(new Error(`The radio engine exited (${code}).`));
     });
   });
-  bridge.stderr.on('data', (d) => process.stderr.write(d));
+  // Engine messages go to a log file too, so a failure can be looked at later.
+  const logFile = path.join(app.getPath('userData'), 'engine.log');
+  try { if (fs.statSync(logFile).size > 2e6) fs.unlinkSync(logFile); } catch {}
+  bridge.stderr.on('data', (d) => { process.stderr.write(d); try { fs.appendFileSync(logFile, d); } catch {} });
 }
 
 async function call(cmd, args = {}) {
@@ -127,6 +130,16 @@ handle('backups:list', () => {
     return { name: n, path: path.join(dir, n), time: st.mtimeMs, size: st.size };
   }).sort((a, b) => b.time - a.time);
 });
+handle('backups:delete', async (file) => {
+  // Only files in the backups folder, and only to the Recycle Bin (undoable).
+  const full = path.resolve(file);
+  if (path.dirname(full) !== path.resolve(backupDir())) throw new Error('That file is not a backup.');
+  await shell.trashItem(full);
+  return true;
+});
+handle('radio:prompts', (model) => call('prompts', { model }));
+handle('radio:getSettings', () => call('getSettings'));
+handle('radio:setSettings', (changes) => call('setSettings', { changes }));
 handle('backups:reveal', (file) => shell.showItemInFolder(file || backupDir()));
 handle('link:open', (url) => {
   if (/^https:\/\//.test(url)) shell.openExternal(url);

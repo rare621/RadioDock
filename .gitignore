@@ -12,3 +12,5 @@ secrets*.json
 config.local.json
 # Radio images can hold someone's private channel list
 *.img
+test/*.out
+test/*.log

@@ -10,11 +10,12 @@
 <body data-view="radio">
   <div class="ambient"></div>
   <header class="titlebar">
-    <div class="brand"><span class="brand-mark">RD</span><span class="brand-name">RadioDock</span></div>
+    <div class="brand"><span class="brand-name">Radio Dock</span></div>
     <nav class="tabs" id="tabs">
       <span class="tab-indicator" id="tabIndicator"></span>
       <button class="tab active" data-view="radio">Radio</button>
       <button class="tab" data-view="channels">Channels</button>
+      <button class="tab" data-view="settings">Settings</button>
       <button class="tab" data-view="backups">Backups</button>
       <button class="tab" data-view="about">About</button>
     </nav>
@@ -25,7 +26,7 @@
     <section class="view" id="view-radio">
       <div class="hero">
         <h1>Plug in your radio</h1>
-        <p class="sub">Use your programming cable, turn the radio on, and turn the volume up a little.</p>
+        <p class="sub">Use your programming cable, turn the radio on, and turn the volume all the way up.</p>
       </div>
       <div class="cards">
         <div class="card">
@@ -84,6 +85,22 @@
       </div>
     </section>
 
+    <!-- Settings -->
+    <section class="view hidden" id="view-settings">
+      <div class="toolbar">
+        <div>
+          <h2>Radio settings</h2>
+          <div class="sub" id="setSub">Read a radio or open a file first.</div>
+        </div>
+        <div class="toolbar-actions">
+          <input id="setSearch" placeholder="Search settings, like voice or squelch" autocomplete="off">
+          <button class="primary" id="sendBtn2" disabled>Send to radio</button>
+        </div>
+      </div>
+      <div class="set-tabs" id="setTabs"></div>
+      <div class="settings" id="setBody"></div>
+    </section>
+
     <!-- Backups -->
     <section class="view hidden" id="view-backups">
       <div class="toolbar">
@@ -118,11 +135,33 @@
 
   <!-- Model picker -->
   <div class="sheet-backdrop hidden" id="pickerSheet">
-    <div class="sheet">
+    <div class="sheet picker">
       <h3>Which radio do you have?</h3>
       <input id="modelSearch" placeholder="Type a brand or model, like UV-5R" autocomplete="off">
-      <div class="model-list" id="modelList"></div>
+      <div class="picker-panes">
+        <div class="brand-list" id="brandList"></div>
+        <div class="model-list" id="modelList"></div>
+      </div>
       <div class="sheet-actions"><button class="ghost" id="pickerClose">Cancel</button></div>
+    </div>
+  </div>
+
+  <!-- Before talking to the radio -->
+  <div class="sheet-backdrop hidden" id="prepSheet">
+    <div class="sheet">
+      <h3 id="prepTitle">Get your radio ready</h3>
+      <ol class="checklist">
+        <li><b>Plug the cable in all the way.</b> On most radios it clicks in twice. A half-pushed plug is the #1 reason radios don't answer.</li>
+        <li><b>Turn the radio on.</b></li>
+        <li><b>Turn the volume knob all the way up.</b> On many radios the knob is also the power switch, and low volume can block the cable.</li>
+        <li><b>Pick an empty, quiet channel.</b> If someone talks on the channel while it's connected, the radio can stop answering the PC.</li>
+      </ol>
+      <div class="driver-note hidden" id="prepNote"></div>
+      <label class="check"><input type="checkbox" id="prepSkip"> Don't show this again</label>
+      <div class="sheet-actions">
+        <button class="ghost" id="prepCancel">Cancel</button>
+        <button class="primary" id="prepGo">My radio is ready</button>
+      </div>
     </div>
   </div>
 

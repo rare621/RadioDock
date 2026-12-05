@@ -41,6 +41,7 @@
       advanced,
       power: mem.power,
       mode: mem.mode,
+      locked: mem.immutable || [],
       original: mem,
     };
   }

@@ -21,6 +21,7 @@ The app talks to this process over stdin/stdout, one JSON object per line:
   reply     {"id": 1, "ok": true, "result": ...}  /  {"id": 1, "ok": false, "error": "..."}
   progress  {"id": 1, "event": "progress", "pct": 40, "msg": "..."}
 """
+import copy
 import inspect
 import json
 import logging
@@ -29,6 +30,13 @@ import sys
 import threading
 import time
 import traceback
+
+# CHIRP's logger sends stdout/stderr to its debug.log when it is not run from a
+# console. RadioDock needs stdout for its messages, so keep them where they are.
+os.environ.setdefault('CHIRP_TESTENV', '1')
+OUT = sys.stdout
+# Some drivers print(); keep that off the message channel.
+sys.stdout = sys.stderr
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHIRP_DIR = os.environ.get('RADIODOCK_CHIRP') or os.path.join(HERE, '..', 'vendor', 'chirp')
@@ -41,7 +49,8 @@ if not hasattr(builtins, '_'):
 
 import serial  # noqa: E402
 from serial.tools import list_ports  # noqa: E402
-from chirp import chirp_common, directory, errors  # noqa: E402
+from chirp import chirp_common, directory, errors, serialtrace  # noqa: E402
+from chirp import settings as rs  # noqa: E402
 from chirp.drivers import baofeng_common  # noqa: E402
 
 logging.basicConfig(stream=sys.stderr, level=logging.WARNING,
@@ -51,6 +60,7 @@ LOG = logging.getLogger('radiodock')
 directory.import_drivers()
 
 from fixes import uv5gplus_retry  # noqa: E402
+from live_adapter import LiveAdapter  # noqa: E402
 uv5gplus_retry.apply()
 
 _out_lock = threading.Lock()
@@ -58,8 +68,8 @@ _out_lock = threading.Lock()
 
 def emit(obj):
     with _out_lock:
-        sys.stdout.write(json.dumps(obj) + '\n')
-        sys.stdout.flush()
+        OUT.write(json.dumps(obj) + '\n')
+        OUT.flush()
 
 
 # --- Radio models -----------------------------------------------------------
@@ -135,9 +145,14 @@ def open_pipe(port, cls):
     if '://' in port:  # test doubles such as loop://
         pipe = serial.serial_for_url(port, baudrate=cls.BAUD_RATE,
                                      timeout=0.25, write_timeout=2)
+        if not hasattr(pipe, 'log'):
+            pipe.log = lambda message: None
         return pipe
-    pipe = serial.Serial(baudrate=cls.BAUD_RATE, rtscts=cls.HARDWARE_FLOW,
-                         timeout=0.25, write_timeout=2)
+    # CHIRP's own serial class: same as pyserial plus .log(), which some
+    # drivers call (the UV-17Pro family does), and a trace file for debugging.
+    pipe = serialtrace.SerialTrace(baudrate=cls.BAUD_RATE,
+                                   rtscts=cls.HARDWARE_FLOW,
+                                   timeout=0.25, write_timeout=2)
     pipe.rts = cls.WANTS_RTS
     pipe.dtr = cls.WANTS_DTR
     pipe.port = port
@@ -221,6 +236,7 @@ def cmd_detect(args, rid):
         return best
     order.sort(key=rank)
 
+    weak = None
     for n, key in enumerate(order):
         g = groups[key]
         label = '%s %s' % (g['cls'].VENDOR, g['cls'].MODEL)
@@ -242,6 +258,11 @@ def cmd_detect(args, rid):
                     pipe.close()
                 except Exception:
                     pass
+        if found and _is_weak(found):
+            # e.g. "UV-K5 (unsupported firmware)": any reply at all gives
+            # this, so only use it if nothing better answers.
+            weak = weak or (found, g)
+            found = None
         if found:
             classes = g['classes']
             if found not in classes:
@@ -255,7 +276,36 @@ def cmd_detect(args, rid):
             return {'found': True,
                     'candidates': [model_info(c) for c in classes]}
         time.sleep(0.3)
+    if weak:
+        found, g = weak
+        return {'found': True, 'unsure': True,
+                'candidates': [model_info(c) for c in [found] + [
+                    c for c in g['classes'] if c is not found]]}
     return {'found': False, 'candidates': []}
+
+
+def _is_weak(cls):
+    text = ('%s %s' % (getattr(cls, 'VARIANT', ''), cls.__name__)).lower()
+    return 'unsupported' in text or 'restricted' in text
+
+
+def _clean(text):
+    return ' '.join(str(text).split()) if text else None
+
+
+def cmd_prompts(args):
+    cls = get_class(args['model'])
+    try:
+        p = cls.get_prompts()
+    except Exception:
+        p = chirp_common.RadioPrompts()
+    return {
+        'info': _clean(p.info),
+        'experimental': _clean(p.experimental),
+        'preDownload': _clean(p.pre_download),
+        'preUpload': _clean(p.pre_upload),
+        'live': issubclass(cls, chirp_common.LiveRadio),
+    }
 
 
 # --- The open radio ---------------------------------------------------------
@@ -344,6 +394,9 @@ def cmd_download(args, rid):
         except NotImplementedError:
             pass
         radio = cls(pipe)
+        if isinstance(radio, chirp_common.LiveRadio):
+            # Edited channel by channel: copy it all into an offline copy.
+            radio = LiveAdapter(radio)
         radio.status_fn = _status_cb(rid, 'Reading from radio')
         radio.sync_in()
     finally:
@@ -370,9 +423,21 @@ def cmd_upload(args, rid):
     radio = STATE['radio']
     if radio is None:
         raise errors.RadioError('Nothing is open to send')
+    if not hasattr(radio, 'sync_out') or (
+            not isinstance(radio, (chirp_common.CloneModeRadio, LiveAdapter))):
+        raise errors.RadioError('This file can be edited and saved, but not '
+                                'sent to a radio. Read the radio first.')
+    old = getattr(radio, 'pipe', None)
+    baud = getattr(old, 'baudrate', None) or radio.BAUD_RATE
     pipe = open_pipe(args['port'], radio)
     try:
         radio.set_pipe(pipe)
+        # Radios that switch speed while cloning want the speed they ended
+        # on (same as CHIRP does).
+        try:
+            radio.pipe.baudrate = baud
+        except Exception:
+            pass
         radio.status_fn = _status_cb(rid, 'Sending to radio')
         radio.sync_out()
     finally:
@@ -404,31 +469,39 @@ def cmd_info(args):
 
 
 def _apply(radio, m, d):
+    """Copy the window's channel onto a CHIRP memory, leaving alone any field
+    the radio locks (fixed GMRS/FRS channels, fixed offsets...)."""
     rf = radio.get_features()
-    m.empty = False
-    m.freq = int(d['freq'])
+    locked = set(getattr(m, 'immutable', []) or [])
+
+    def put(field, value):
+        if field not in locked and getattr(m, field, None) != value:
+            setattr(m, field, value)
+
+    put('empty', False)
+    put('freq', int(d['freq']))
     if 'name' in d and rf.has_name:
-        m.name = d['name']
+        put('name', d['name'])
     for src, dst in (('duplex', 'duplex'), ('tmode', 'tmode'),
                      ('mode', 'mode'), ('skip', 'skip'),
                      ('crossMode', 'cross_mode'),
                      ('dtcsPolarity', 'dtcs_polarity')):
-        if src in d and d[src] is not None and dst not in m.immutable:
-            setattr(m, dst, d[src])
+        if src in d and d[src] is not None:
+            put(dst, d[src])
     for src, dst in (('rtone', 'rtone'), ('ctone', 'ctone')):
         if d.get(src) is not None:
-            setattr(m, dst, float(d[src]))
+            put(dst, float(d[src]))
     for src, dst in (('dtcs', 'dtcs'), ('rxDtcs', 'rx_dtcs'),
                      ('offset', 'offset')):
         if d.get(src) is not None:
-            setattr(m, dst, int(d[src]))
+            put(dst, int(d[src]))
     if d.get('power') and rf.valid_power_levels:
         for p in rf.valid_power_levels:
             if str(p) == d['power']:
-                m.power = p
+                put('power', p)
                 break
     if 'comment' in d and hasattr(m, 'comment'):
-        m.comment = d['comment']
+        put('comment', d['comment'])
 
 
 def cmd_set_memories(args):
@@ -484,10 +557,126 @@ def cmd_check(args):
             for x in radio.validate_memory(m)]
 
 
+# --- Radio settings (everything besides channels) ---------------------------
+
+def _value_dict(v, index):
+    d = {'index': index, 'mutable': bool(v.get_mutable())}
+    try:
+        cur = v.get_value()
+    except Exception:
+        cur = None
+    if isinstance(v, rs.RadioSettingValueBoolean):
+        d.update(type='bool', value=bool(cur))
+    elif isinstance(v, rs.RadioSettingValueList):
+        d.update(type='list', value=str(cur), options=[str(o) for o in v.get_options()])
+    elif isinstance(v, rs.RadioSettingValueInteger):
+        d.update(type='int', value=int(cur) if cur is not None else None,
+                 min=v.get_min(), max=v.get_max(), step=v.get_step())
+    elif isinstance(v, rs.RadioSettingValueFloat):
+        d.update(type='float', value=float(cur) if cur is not None else None,
+                 min=v.get_min(), max=v.get_max())
+    elif isinstance(v, rs.RadioSettingValueString):
+        d.update(type='text', value='' if cur is None else str(cur),
+                 maxlength=getattr(v, '_maxlength', None))
+    else:
+        d.update(type='text', value='' if cur is None else str(cur), mutable=False)
+    return d
+
+
+def _walk_settings(group, prefix, index):
+    out = []
+    for el in group.values():
+        sid = prefix + '/' + el.get_name()
+        if isinstance(el, rs.RadioSetting):
+            index[sid] = el
+            values = list(el) if len(el) > 1 else [el.value]
+            item = {'kind': 'setting', 'id': sid,
+                    'name': el.get_shortname() or el.get_name(),
+                    'doc': ' '.join((el.__doc__ or '').split()) or None,
+                    'values': [_value_dict(v, i) for i, v in enumerate(values)]}
+            if getattr(el, '_warning_text', None):
+                item['warning'] = ' '.join(str(el._warning_text).split())
+                item['safeValue'] = el._safe_value
+            out.append(item)
+        elif isinstance(el, rs.RadioSettingGroup):
+            out.append({'kind': 'group', 'id': sid,
+                        'name': el.get_shortname() or el.get_name(),
+                        'items': _walk_settings(el, sid, index)})
+    return out
+
+
+def _settings_tree(radio):
+    if not radio.get_features().has_settings:
+        return []
+    settings = radio.get_settings()
+    STATE['settings'] = settings
+    STATE['settingIndex'] = index = {}
+    tree = []
+    for g in settings:
+        sid = g.get_name()
+        tree.append({'kind': 'group', 'id': sid,
+                     'name': g.get_shortname() or g.get_name(),
+                     'items': _walk_settings(g, sid, index)})
+    return tree
+
+
+def cmd_get_settings(args):
+    radio = STATE['radio']
+    if radio is None:
+        raise errors.RadioError('Nothing is open')
+    return _settings_tree(radio)
+
+
+def _remove_dead(root):
+    for e in list(root.values()):
+        if isinstance(e, rs.RadioSetting):
+            for v in e:
+                if not v.get_mutable() or not getattr(v, 'initialized', True):
+                    del root[e]
+                    break
+        elif isinstance(e, rs.RadioSettingGroup):
+            _remove_dead(e)
+
+
+def cmd_set_settings(args):
+    """args.changes: [{id, index, value}]. Applies them and returns the tree
+    again (one setting can change the choices of another)."""
+    radio = STATE['radio']
+    if radio is None or not STATE.get('settings'):
+        raise errors.RadioError('Nothing is open')
+    for ch in args['changes']:
+        el = STATE['settingIndex'].get(ch['id'])
+        if el is None:
+            raise errors.RadioError('Unknown setting %s' % ch['id'])
+        values = list(el) if len(el) > 1 else [el.value]
+        v = values[int(ch.get('index', 0))]
+        val = ch['value']
+        if isinstance(v, rs.RadioSettingValueBoolean):
+            val = bool(val)
+        elif isinstance(v, rs.RadioSettingValueList):
+            val = str(val)
+        elif isinstance(v, rs.RadioSettingValueInteger):
+            val = int(val)
+        elif isinstance(v, rs.RadioSettingValueFloat):
+            val = float(val)
+        else:
+            val = str(val)
+        try:
+            v.set_value(val)
+        except Exception as e:
+            raise errors.RadioError('%s: %s' % (el.get_shortname() or el.get_name(), e))
+    settings = copy.deepcopy(STATE['settings'])
+    for g in settings:
+        _remove_dead(g)
+    radio.set_settings(settings)
+    return _settings_tree(radio)
+
+
 COMMANDS = {
     'models': cmd_models, 'ports': cmd_ports, 'open': cmd_open,
     'save': cmd_save, 'info': cmd_info, 'setMemories': cmd_set_memories,
-    'check': cmd_check,
+    'check': cmd_check, 'prompts': cmd_prompts,
+    'getSettings': cmd_get_settings, 'setSettings': cmd_set_settings,
 }
 WITH_ID = {'detect': cmd_detect, 'download': cmd_download,
            'upload': cmd_upload}
@@ -526,12 +715,12 @@ def handle(line):
             raise ValueError('Unknown command %r' % cmd)
         emit({'id': rid, 'ok': True, 'result': result})
     except Exception as e:
-        LOG.debug(traceback.format_exc())
+        LOG.error(traceback.format_exc())
         emit({'id': rid, 'ok': False, 'error': friendly(e)})
 
 
 def main():
-    sys.stdout.reconfigure(encoding='utf-8')
+    OUT.reconfigure(encoding='utf-8')
     sys.stdin.reconfigure(encoding='utf-8')
     emit({'event': 'ready', 'drivers': len(directory.DRV_TO_RADIO)})
     for line in sys.stdin:

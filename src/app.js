@@ -80,16 +80,47 @@ function setModel(m) {
   updateButtons();
 }
 
+// Brand list on the left, that brand's radios on the right. Typing searches
+// every brand.
+S.brand = '';
+const TOP_BRANDS = ['Baofeng', 'Radioddity', 'BTECH', 'Quansheng', 'TIDRADIO', 'Retevis', 'Yaesu', 'Icom', 'Kenwood', 'Wouxun', 'AnyTone', 'Midland'];
+function renderBrands() {
+  const counts = {};
+  for (const m of S.models) counts[m.vendor] = (counts[m.vendor] || 0) + 1;
+  const all = Object.keys(counts).sort((x, y) => x.toLowerCase().localeCompare(y.toLowerCase()));
+  const top = TOP_BRANDS.filter((b) => counts[b]);
+  const item = (b, label, n) => `<button class="brand-item ${S.brand === b ? 'on' : ''}" data-brand="${esc(b)}">${esc(label)}<span>${n}</span></button>`;
+  $('#brandList').innerHTML = item('', 'Popular', S.models.filter((m) => m.popular).length)
+    + '<div class="brand-head">Common brands</div>' + top.map((b) => item(b, b, counts[b])).join('')
+    + '<div class="brand-head">All brands</div>' + all.map((b) => item(b, b, counts[b])).join('');
+}
 function renderModelList(filter = '') {
-  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  const list = S.models.filter((m) => {
-    const hay = `${m.vendor} ${m.model} ${m.variant}`.toLowerCase().replace(/[-_]/g, '');
-    return words.every((w) => hay.includes(w.replace(/[-_]/g, '')));
-  }).slice(0, 200);
-  $('#modelList').innerHTML = list.map((m) => `<button class="model-item" data-id="${esc(m.id)}">
+  const words = filter.toLowerCase().split(/s+/).filter(Boolean);
+  let list;
+  if (words.length) {
+    list = S.models.filter((m) => {
+      const hay = `${m.vendor} ${m.model} ${m.variant}`.toLowerCase().replace(/[-_]/g, '');
+      return words.every((w) => hay.includes(w.replace(/[-_]/g, '')));
+    });
+  } else if (S.brand) {
+    list = S.models.filter((m) => m.vendor === S.brand)
+      .sort((x, y) => x.model.localeCompare(y.model, undefined, { numeric: true }));
+  } else {
+    list = S.models.filter((m) => m.popular);
+  }
+  for (const b of document.querySelectorAll('.brand-item')) b.classList.toggle('on', !words.length && b.dataset.brand === S.brand);
+  $('#modelList').innerHTML = list.slice(0, 300).map((m) => `<button class="model-item" data-id="${esc(m.id)}">
       <span class="vendor">${esc(m.vendor)}</span><span class="name">${esc(m.model)} ${esc(m.variant)}</span>${m.popular ? '<span class="pill">Popular</span>' : ''}
     </button>`).join('') || '<p class="hint">No radio matches that. Try just the model number.</p>';
 }
+$('#brandList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-brand]');
+  if (!b) return;
+  S.brand = b.dataset.brand;
+  $('#modelSearch').value = '';
+  renderModelList();
+  $('#modelList').scrollTop = 0;
+});
 async function ensureModels() {
   if (!S.models.length) S.models = await window.api.invoke('radio:models');
 }
@@ -97,6 +128,7 @@ $('#pickBtn').addEventListener('click', async () => {
   try { await ensureModels(); } catch (e) { return toast(e.message, 'bad'); }
   $('#pickerSheet').classList.remove('hidden');
   $('#modelSearch').value = '';
+  renderBrands();
   renderModelList();
   $('#modelSearch').focus();
 });
@@ -109,8 +141,31 @@ $('#modelList').addEventListener('click', (e) => {
   $('#pickerSheet').classList.add('hidden');
 });
 
+// ---------- "get your radio ready" check ----------
+function radioReady(title, note) {
+  // The radio's own instructions (some need buttons pressed) always show.
+  if (!note && localStorage.getItem('skipPrep') === '1') return Promise.resolve(true);
+  $('#prepTitle').textContent = title;
+  $('#prepNote').textContent = note || '';
+  $('#prepNote').classList.toggle('hidden', !note);
+  $('#prepSkip').checked = false;
+  $('#prepSheet').classList.remove('hidden');
+  return new Promise((resolve) => {
+    const done = (ok) => {
+      $('#prepSheet').classList.add('hidden');
+      if (ok && $('#prepSkip').checked) localStorage.setItem('skipPrep', '1');
+      $('#prepGo').onclick = $('#prepCancel').onclick = null;
+      resolve(ok);
+    };
+    $('#prepGo').onclick = () => done(true);
+    $('#prepCancel').onclick = () => done(false);
+    $('#prepGo').focus();
+  });
+}
+
 $('#detectBtn').addEventListener('click', async () => {
   if (!S.port) return toast('Plug in the programming cable first.', 'bad');
+  if (!await radioReady('Before we look for your radio')) return;
   try {
     const r = await busy('Finding your radio…', () => window.api.invoke('radio:detect', S.port));
     if (!r.found) {
@@ -123,7 +178,8 @@ $('#detectBtn').addEventListener('click', async () => {
         <div class="hint">Radios that answer the same way: ${r.candidates.slice(1, 6).map((c) => `<a href="#" data-pick="${esc(c.id)}">${esc(modelLabel(c))}</a>`).join(', ')}</div>`;
       S.candidates = r.candidates;
     }
-    toast(`Found it: ${modelLabel(r.candidates[0])}`, 'good');
+    if (r.unsure) toast(`Something answered that might be a ${modelLabel(r.candidates[0])}. If that's wrong, choose your radio from the list.`);
+    else toast(`Found it: ${modelLabel(r.candidates[0])}`, 'good');
   } catch (e) { toast(e.message, 'bad'); }
 });
 $('#modelPicked').addEventListener('click', (e) => {
@@ -133,6 +189,15 @@ $('#modelPicked').addEventListener('click', (e) => {
   const m = (S.candidates || []).find((c) => c.id === a.dataset.pick);
   if (m) setModel(m);
 });
+
+// What the radio's driver says to do before reading or sending.
+async function driverNote(model, which) {
+  try {
+    const p = await window.api.invoke('radio:prompts', model.id);
+    return [p.experimental && `Note: ${p.experimental}`, p.info, which === 'read' ? p.preDownload : p.preUpload]
+      .filter(Boolean).join('\n\n');
+  } catch { return ''; }
+}
 
 // ---------- read / open ----------
 function loaded(info, how) {
@@ -147,9 +212,11 @@ function loaded(info, how) {
   $('#goChannels').addEventListener('click', () => show('channels'));
   if (!S.model || S.model.id !== info.model.id) setModel(info.model);
   renderChannels();
+  loadSettings();
 }
 
 $('#readBtn').addEventListener('click', async () => {
+  if (!await radioReady('Before reading your radio', await driverNote(S.model, 'read'))) return;
   try {
     const info = await busy(`Reading ${modelLabel(S.model)}…`, () => window.api.invoke('radio:download', S.port, S.model.id));
     loaded(info, 'read from the radio');
@@ -184,20 +251,21 @@ function renderChannels() {
   $('#chBody').innerHTML = S.rows.map((r, i) => {
     const probs = rowProblems(r);
     const bad = probs.find((p) => p.level === 'error');
+    const L = (f) => ((r.locked || []).includes(f) ? 'disabled title="This radio fixes this for this channel"' : '');
     return `<tr data-i="${i}" draggable="true" class="${bad ? 'has-error' : ''}">
       <td class="grip" title="Drag to move">⋮⋮</td>
       <td class="num">${r.number}</td>
-      <td><input class="name" data-k="name" value="${esc(r.name)}" maxlength="${f && f.nameLength ? Math.max(f.nameLength, 1) : 16}" spellcheck="false"></td>
-      <td><input class="freq" data-k="rx" value="${esc(r.rx)}" spellcheck="false"></td>
+      <td><input class="name" data-k="name" ${L('name')} value="${esc(r.name)}" maxlength="${f && f.nameLength ? Math.max(f.nameLength, 1) : 16}" spellcheck="false"></td>
+      <td><input class="freq" data-k="rx" ${L('freq')} value="${esc(r.rx)}" spellcheck="false"></td>
       <td><div class="seg" data-k="kind">
-        ${['talk', 'repeater', 'listen'].map((k) => `<button data-v="${k}" class="${r.kind === k ? 'on' : ''}">${{ talk: 'Talk', repeater: 'Repeater', listen: 'Listen' }[k]}</button>`).join('')}
+        ${['talk', 'repeater', 'listen'].map((k) => `<button data-v="${k}" ${L('duplex')} class="${r.kind === k ? 'on' : ''}">${{ talk: 'Talk', repeater: 'Repeater', listen: 'Listen' }[k]}</button>`).join('')}
       </div></td>
-      <td>${r.kind === 'repeater' ? `<input class="freq" data-k="tx" value="${esc(r.tx)}" spellcheck="false">` : '<span class="muted">-</span>'}</td>
+      <td>${r.kind === 'repeater' ? `<input class="freq" data-k="tx" ${L('offset')} value="${esc(r.tx)}" spellcheck="false">` : '<span class="muted">-</span>'}</td>
       <td>${r.advanced ? '<span class="muted" title="Set in another program; kept as it is">Advanced</span>'
-        : `<select data-k="tone"><option value="">None</option>${tones.map((t) => `<option ${Number(r.tone) === t ? 'selected' : ''}>${t.toFixed(1)}</option>`).join('')}</select>`}</td>
-      <td>${power.length ? `<select data-k="power">${power.map((p) => `<option ${p === r.power ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>` : '<span class="muted">-</span>'}</td>
-      <td>${modes.length > 1 ? `<select data-k="mode">${modes.map((m) => `<option value="${m}" ${m === r.mode ? 'selected' : ''}>${m === 'NFM' ? 'Narrow' : 'Wide'}</option>`).join('')}</select>` : `<span class="muted">${esc(r.mode || '')}</span>`}</td>
-      <td><button class="icon-btn" data-del title="Remove channel">✕</button></td>
+        : `<select data-k="tone" ${L('tmode')}><option value="">None</option>${tones.map((t) => `<option ${Number(r.tone) === t ? 'selected' : ''}>${t.toFixed(1)}</option>`).join('')}</select>`}</td>
+      <td>${power.length ? `<select data-k="power" ${L('power')}>${power.map((p) => `<option ${p === r.power ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>` : '<span class="muted">-</span>'}</td>
+      <td>${modes.length > 1 ? `<select data-k="mode" ${L('mode')}>${modes.map((m) => `<option value="${m}" ${m === r.mode ? 'selected' : ''}>${m === 'NFM' ? 'Narrow' : 'Wide'}</option>`).join('')}</select>` : `<span class="muted">${esc(r.mode || '')}</span>`}</td>
+      <td><button class="icon-btn" data-del ${L('empty')} title="Remove channel">✕</button></td>
     </tr>${probs.length ? `<tr class="probs"><td></td><td colspan="9">${probs.map((p) => `<span class="${p.level}">${esc(p.message)}</span>`).join('')}</td></tr>` : ''}`;
   }).join('');
   updateButtons();
@@ -219,7 +287,7 @@ $('#chBody').addEventListener('click', (e) => {
   if (!tr) return;
   const i = Number(tr.dataset.i);
   const segBtn = e.target.closest('.seg button');
-  if (segBtn) {
+  if (segBtn && !segBtn.disabled) {
     const r = S.rows[i];
     r.kind = segBtn.dataset.v;
     if (r.kind === 'repeater' && !r.tx) {
@@ -229,7 +297,7 @@ $('#chBody').addEventListener('click', (e) => {
     }
     return changed();
   }
-  if (e.target.closest('[data-del]')) {
+  if (e.target.closest('[data-del]:not([disabled])')) {
     S.rows.splice(i, 1);
     changed();
   }
@@ -296,13 +364,16 @@ async function pushChannels() {
 
 $('#sendBtn').addEventListener('click', async () => {
   if (!S.port) return toast('Plug in the programming cable first.', 'bad');
+  if (!await radioReady('Before sending to your radio', await driverNote(S.radio.model, 'send'))) return;
   try {
     await busy(`Sending to ${modelLabel(S.radio.model)}…`, async () => {
       await pushChannels();
       await window.api.invoke('radio:upload', S.port);
     });
     S.dirty = false;
+    S.settingsChanged.clear();
     renderChannels();
+    renderSettings();
     toast('Done! Your radio has the new channels.', 'good');
   } catch (e) { toast(e.message, 'bad'); }
 });
@@ -322,14 +393,108 @@ async function loadBackups() {
   $('#backupList').innerHTML = list.length ? list.map((b) => `<div class="list-item">
       <div><b>${esc(b.name.replace(/_\d{8}-\d{6}\.img$/, '').replace(/[_-]+/g, ' '))}</b>
       <div class="hint">${new Date(b.time).toLocaleString()}</div></div>
-      <button class="ghost" data-open="${esc(b.path)}">Open</button>
+      <div class="actions"><button class="ghost" data-open="${esc(b.path)}">Open</button>
+      <button class="ghost danger" data-delete="${esc(b.path)}" data-name="${esc(b.name)}">Delete</button></div>
     </div>`).join('') : '<p class="hint">No backups yet. They appear here after you read a radio.</p>';
 }
 $('#backupList').addEventListener('click', (e) => {
   const b = e.target.closest('[data-open]');
   if (b) openFile(b.dataset.open);
+  const d = e.target.closest('[data-delete]');
+  if (d && confirm(`Move this backup to the Recycle Bin?\n\n${d.dataset.name}\n\nYou can get it back from the Recycle Bin.`)) {
+    window.api.invoke('backups:delete', d.dataset.delete).then(() => { toast('Backup moved to the Recycle Bin.'); loadBackups(); }, (err) => toast(err.message, 'bad'));
+  }
 });
 $('#revealBackups').addEventListener('click', () => window.api.invoke('backups:reveal'));
+
+// ---------- settings ----------
+S.settings = [];
+S.settingsChanged = new Set();
+async function loadSettings() {
+  S.settings = [];
+  S.settingsChanged = new Set();
+  if (S.radio && S.radio.features.hasSettings) {
+    try { S.settings = await window.api.invoke('radio:getSettings'); } catch (e) { toast(`Could not load settings: ${e.message}`, 'bad'); }
+  }
+  renderSettings();
+}
+
+function settingControl(s, v) {
+  const attrs = `data-id="${esc(s.id)}" data-index="${v.index}" ${v.mutable ? '' : 'disabled'}`;
+  if (v.type === 'bool') return `<button class="toggle ${v.value ? 'on' : ''}" ${attrs} data-type="bool" title="${v.value ? 'On' : 'Off'}"></button>`;
+  if (v.type === 'list') return `<select ${attrs}>${v.options.map((o) => `<option ${o === v.value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  if (v.type === 'int' || v.type === 'float') return `<input type="number" ${attrs} value="${v.value ?? ''}" min="${v.min}" max="${v.max}" step="${v.type === 'int' ? (v.step || 1) : 'any'}">`;
+  return `<input ${attrs} value="${esc(v.value)}" ${v.maxlength ? `maxlength="${v.maxlength}"` : ''} spellcheck="false">`;
+}
+
+function renderSettings() {
+  const q = ($('#setSearch').value || '').trim().toLowerCase();
+  const match = (s) => !q || `${s.name} ${s.doc || ''} ${s.id}`.toLowerCase().includes(q);
+  let shown = 0;
+  const rows = (items) => items.map((it) => {
+    if (it.kind === 'group') {
+      const inner = rows(it.items);
+      return inner ? `<h4>${esc(it.name)}</h4>${inner}` : '';
+    }
+    if (!match(it)) return '';
+    shown++;
+    const locked = it.values.every((v) => !v.mutable);
+    return `<div class="set-row ${locked ? 'locked' : ''} ${S.settingsChanged.has(it.id) ? 'changed' : ''}">
+      <div class="label"><b>${esc(it.name)}</b>${it.doc ? `<div class="doc">${esc(it.doc)}</div>` : ''}</div>
+      <div class="ctrls">${it.values.map((v) => settingControl(it, v)).join('')}</div>
+    </div>`;
+  }).join('');
+  // One tab per settings group; a search looks through all of them.
+  if (!S.settings.some((g) => g.id === S.setTab)) S.setTab = S.settings[0] && S.settings[0].id;
+  $('#setTabs').innerHTML = S.settings.length > 1 ? S.settings.map((g) => `<button class="set-tab ${g.id === S.setTab && !q ? 'on' : ''}" data-tab="${esc(g.id)}">${esc(g.name.replace(/ Settings$/i, ''))}</button>`).join('') : '';
+  const html = S.settings.filter((g) => q || g.id === S.setTab).map((g) => {
+    const inner = rows(g.items);
+    return inner ? `<div class="set-group"><h3>${esc(g.name)}</h3>${inner}</div>` : '';
+  }).join('');
+  $('#setBody').innerHTML = html || `<p class="hint">${!S.radio ? 'Read a radio or open a file first.' : !S.radio.features.hasSettings ? "This radio has no extra settings CHIRP can change." : 'No setting matches that.'}</p>`;
+  $('#setSub').textContent = S.radio
+    ? `${modelLabel(S.radio.model)} · ${shown} settings${S.settingsChanged.size ? ` · ${S.settingsChanged.size} changed, not sent yet` : ''}`
+    : 'Read a radio or open a file first.';
+}
+$('#setSearch').addEventListener('input', renderSettings);
+$('#setTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tab]');
+  if (!b) return;
+  S.setTab = b.dataset.tab;
+  $('#setSearch').value = '';
+  renderSettings();
+  $('#view-settings').scrollIntoView ? $('.content').scrollTo({ top: 0 }) : null;
+});
+
+function findSetting(id, items = S.settings) {
+  for (const it of items) {
+    if (it.id === id && it.kind === 'setting') return it;
+    if (it.kind === 'group') { const f = findSetting(id, it.items); if (f) return f; }
+  }
+  return null;
+}
+
+async function changeSetting(el, value) {
+  const s = findSetting(el.dataset.id);
+  if (s && s.warning && String(value) !== String(s.safeValue) && !confirm(s.warning)) { renderSettings(); return; }
+  try {
+    S.settings = await window.api.invoke('radio:setSettings', [{ id: el.dataset.id, index: Number(el.dataset.index), value }]);
+    S.settingsChanged.add(el.dataset.id);
+    S.dirty = true;
+    renderChannels();
+  } catch (e) { toast(e.message, 'bad'); }
+  renderSettings();
+}
+$('#setBody').addEventListener('click', (e) => {
+  const t = e.target.closest('.toggle');
+  if (t && !t.disabled) changeSetting(t, !t.classList.contains('on'));
+});
+$('#setBody').addEventListener('change', (e) => {
+  const el = e.target;
+  if (!el.dataset.id) return;
+  changeSetting(el, el.type === 'number' ? Number(el.value) : el.value);
+});
+$('#sendBtn2').addEventListener('click', () => $('#sendBtn').click());
 
 // ---------- misc ----------
 document.addEventListener('click', (e) => {
@@ -343,6 +508,7 @@ function updateButtons() {
   $('#readBtn').disabled = !S.port || !S.model || S.busy;
   $('#detectBtn').disabled = !S.port || S.busy;
   $('#sendBtn').disabled = !has || !S.port || S.busy;
+  $('#sendBtn2').disabled = $('#sendBtn').disabled;
   $('#saveBtn').disabled = !has || S.busy;
   $('#addBtn').disabled = !has;
   $('#allHighBtn').disabled = !has || !(S.radio.features.power || []).length;
