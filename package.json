@@ -1,7 +1,7 @@
 {
   "name": "radiodock",
   "productName": "RadioDock",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "An easy way to program two-way radios, built on CHIRP's radio drivers",
   "main": "main.js",
   "license": "GPL-3.0-or-later",

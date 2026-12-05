@@ -8,7 +8,7 @@
     const x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
     return 3958.8 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
   };
-  let host, map, layer, rangeLayer, entries = [], picked = null, snapshotDate = '';
+  let host, map, layer, rangeLayer, locationLayer, entries = [], picked = null, snapshotDate = '';
 
   function init(callbacks) {
     host = callbacks;
@@ -40,6 +40,7 @@
       }).addTo(map);
       layer = L.layerGroup().addTo(map);
       rangeLayer = L.layerGroup().addTo(map);
+      locationLayer = L.layerGroup().addTo(map);
       map.on('moveend', render);
       try {
         const data = await root.api.invoke('repeaters:list');
@@ -71,7 +72,7 @@
     layer.clearLayers();
     rangeLayer.clearLayers();
     for (const { r } of found) {
-      L.circleMarker([r.lat, r.lon], { radius: 5, color: '#9ce8ff', weight: 2,
+      L.circleMarker([r.lat, r.lon], { radius: 9, color: '#dbf6ff', weight: 2.5,
         fillColor: '#219bde', fillOpacity: .95 }).addTo(layer)
         .bindTooltip(`${esc(r.call)} · ${esc(r.city)}`)
         .on('mouseover', () => focusRange(r.id))
@@ -88,6 +89,17 @@
       fillColor: '#2ec5ff', fillOpacity: .12, interactive: false }).addTo(rangeLayer);
   }
 
+  function markLocation(place, approximate = false) {
+    locationLayer.clearLayers();
+    L.circleMarker([place.lat, place.lon], { radius: 14, color: '#ffcf87', weight: 2,
+      fillColor: '#ff9b3d', fillOpacity: .30, interactive: false }).addTo(locationLayer);
+    L.circleMarker([place.lat, place.lon], { radius: 6, color: '#fff5de', weight: 2,
+      fillColor: '#ff9b3d', fillOpacity: 1, interactive: false }).addTo(locationLayer)
+      .bindTooltip(`${esc(place.name)}${approximate ? ' (approximate)' : ''}`, {
+        permanent: true, direction: 'top', offset: [0, -12], className: 'repeater-location-label',
+      }).openTooltip();
+  }
+
   async function searchLocation() {
     const q = $('#repLocation').value.trim();
     if (!q) return host.toast('Enter a city or ZIP code.', 'bad');
@@ -97,7 +109,8 @@
       if (!results.length) return host.toast('No US location found. Try a nearby city or ZIP code.', 'bad');
       const place = results[0];
       $('#repLocation').value = place.name;
-      map.setView([place.lat, place.lon], 9);
+      map.setView([place.lat, place.lon], 8);
+      markLocation(place);
       host.toast(`Showing repeaters near ${place.name}.`, 'good');
     } catch (e) { host.toast(e.message, 'bad'); }
     finally { button.disabled = false; }
@@ -109,7 +122,8 @@
     try {
       const place = await root.api.invoke('repeaters:whereami');
       $('#repLocation').value = place.name;
-      map.setView([place.lat, place.lon], 9);
+      map.setView([place.lat, place.lon], 8);
+      markLocation(place, true);
       host.toast(`Showing repeaters near ${place.name} (approximate).`, 'good');
     } catch (e) { host.toast(e.message, 'bad'); }
     finally { button.disabled = false; }

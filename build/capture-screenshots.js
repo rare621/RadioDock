@@ -36,6 +36,7 @@ app.whenReady().then(async () => {
     assert.equal(hasRepeater, true, 'Repeater search should list real entries');
     const detailOpened = await win.webContents.executeJavaScript(`document.querySelector('#repResults .repeater-card').click(); !document.querySelector('#repSheet').classList.contains('hidden')`);
     assert.equal(detailOpened, true, 'A repeater should open its details');
+    await capture('repeater-details-example.png');
     await win.webContents.executeJavaScript("document.querySelector('#repCancel').click()");
     await win.webContents.executeJavaScript("document.querySelector('#repResults .repeater-card').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))");
     await capture('repeater-finder.png');

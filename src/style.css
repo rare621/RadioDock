@@ -72,11 +72,14 @@ code { background: var(--raised); padding: 1px 6px; border-radius: 6px; }
 .repeater-card-top { display: flex; justify-content: space-between; gap: 10px; color: var(--text); }
 .repeater-card-top span { color: var(--muted); font-size: 12px; }
 .repeater-freq { color: var(--accent-2); font-variant-numeric: tabular-nums; }
-.repeater-source { padding: 10px 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11.5px; }
-.repeater-map-wrap { position: relative; min-height: 360px; border-radius: 18px; overflow: hidden; box-shadow: var(--hairline); }
+.repeater-source { display: grid; gap: 5px; padding: 10px 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11.5px; }
+.repeater-source b { color: var(--text-2); }
+.repeater-map-wrap { position: relative; z-index: 0; isolation: isolate; min-height: 360px; border-radius: 18px; overflow: hidden; box-shadow: var(--hairline); }
 #repeaterMap { height: 100%; min-height: 360px; background: #141d24; }
-.leaflet-tile-pane { filter: grayscale(.35) brightness(.72); }
+.leaflet-tile-pane { filter: grayscale(1) brightness(.65) contrast(.7); opacity: .58; }
 .leaflet-control-attribution { color: #24313e; }
+.repeater-location-label { background: #f59c43; border: 0; border-radius: 7px; color: #181109; font: 700 12px var(--ui); padding: 3px 7px; box-shadow: 0 2px 12px rgba(0,0,0,.5); }
+.repeater-location-label::before { border-top-color: #f59c43; }
 .repeater-map-note { position: absolute; z-index: 500; left: 12px; bottom: 28px; max-width: min(580px, calc(100% - 24px)); padding: 8px 11px; border-radius: 10px; background: rgba(10, 21, 30, .88); color: #e7f7ff; font-size: 11.5px; box-shadow: 0 4px 18px rgba(0,0,0,.35); pointer-events: none; }
 .coverage-dot { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border: 1px solid #2ec5ff; border-radius: 50%; background: rgba(46,197,255,.18); }
 .repeater-sheet { width: min(520px, 92vw); }
@@ -84,9 +87,9 @@ code { background: var(--raised); padding: 1px 6px; border-radius: 6px; }
 .repeater-detail > div { display: flex; justify-content: space-between; gap: 15px; padding: 8px 12px; background: #20252a; }
 .repeater-detail span { color: var(--muted); }
 .repeater-detail b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-.repeater-action-choice { display: flex; flex-wrap: wrap; gap: 14px; }
-.repeater-action-choice label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
-.repeater-action-choice input { width: auto; accent-color: var(--accent); }
+.repeater-action-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.repeater-action-choice label { display: flex; align-items: center; gap: 9px; padding: 9px 11px; border-radius: 10px; background: var(--raised); cursor: pointer; font-size: 13px; }
+.sheet .repeater-action-choice input[type="radio"] { width: 16px; min-width: 16px; height: 16px; padding: 0; border: 0; box-shadow: none; accent-color: var(--accent); }
 .repeater-field { display: flex; align-items: center; gap: 10px; }
 .repeater-field select { flex: 1; min-width: 0; }
 @media (max-width: 1000px) { .repeater-content { grid-template-columns: 290px minmax(0, 1fr); } .repeater-location input { width: 170px; } }
@@ -156,7 +159,7 @@ table.channels { width: 100%; border-collapse: separate; border-spacing: 0 4px; 
 .about .warn { padding: 12px 16px; border-radius: 12px; background: rgba(255, 196, 107, .08); box-shadow: inset 0 0 0 1px rgba(255, 196, 107, .25); color: var(--text); }
 
 /* sheets */
-.sheet-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: grid; place-items: center; z-index: 20; animation: fade .2s; }
+.sheet-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: grid; place-items: center; z-index: 2000; animation: fade .2s; }
 @keyframes fade { from { opacity: 0; } }
 .sheet { width: min(560px, 92vw); max-height: 80vh; display: flex; flex-direction: column; gap: 12px; padding: 24px; border-radius: 22px; background: var(--glass); backdrop-filter: var(--blur); box-shadow: var(--hairline), 0 30px 80px rgba(0, 0, 0, .55); }
 .sheet h3 { margin: 0; font: 600 19px var(--display); }

@@ -17,13 +17,15 @@ RadioDock talks to radios using the drivers from [CHIRP](https://chirpmyradio.co
 - **Radio settings**: search and edit supported settings such as voice prompts, display and squelch.
 - Built-in fix for the Baofeng UV-17Pro family (UV-5G Plus, GM-5RH...) dropping bytes over the cable, which makes regular CHIRP fail with "not the amount of data we want".
 
-The repeater list is a dated, offline snapshot of open US amateur repeaters from [ARD-RepeaterList](https://github.com/nathanbreitsch/ARD-RepeaterList) (CC0-1.0). It may be incomplete or outdated; verify the frequency and tone with the repeater owner before transmitting. Map tiles and location lookup need an internet connection. **Use my location** asks first and uses an approximate network location, not GPS.
+The repeater list is a dated, offline snapshot of open US amateur repeaters from [ARD-RepeaterList](https://github.com/nathanbreitsch/ARD-RepeaterList) (CC0-1.0). It does not include a reliable GMRS directory; the app links to [myGMRS](https://mygmrs.com/map) so you can sign in there for GMRS lookups. Listings may be incomplete or outdated; verify the frequency and tone with the repeater owner before transmitting. Map tiles and location lookup need an internet connection. **Use my location** asks first and uses an approximate network location, not GPS.
 
 ## Screenshots
 
 ![RadioDock's radio setup screen](docs/screenshots/radio-setup.png)
 
 ![Find Repeaters with a map and estimated range circles](docs/screenshots/repeater-finder.png)
+
+![Repeater details and channel placement](docs/screenshots/repeater-details-example.png)
 
 ![Example channel editor](docs/screenshots/channel-editor-example.png)
 
