@@ -24,41 +24,67 @@
   <main class="content">
     <!-- Radio -->
     <section class="view" id="view-radio">
-      <div class="hero">
-        <h1>Plug in your radio</h1>
-        <p class="sub">Use your programming cable, turn the radio on, and turn the volume all the way up.</p>
-      </div>
-      <div class="cards">
-        <div class="card">
-          <div class="step">1</div>
-          <h3>Cable</h3>
-          <div class="row">
+      <div class="wizard">
+        <ol class="stepper" id="stepper">
+          <li data-step="1"><span>1</span>Cable</li>
+          <li data-step="2"><span>2</span>Radio</li>
+          <li data-step="3"><span>3</span>Channels</li>
+        </ol>
+
+        <!-- Step 1: cable -->
+        <div class="wiz-step" data-step="1">
+          <h1>Plug in your programming cable</h1>
+          <p class="sub">Connect the cable to your PC and to the radio's side port.</p>
+          <div class="wiz-status" id="portHint"></div>
+          <div class="wiz-pick">
             <select id="portSelect"></select>
-            <button class="ghost" id="portRefresh" title="Look again">Refresh</button>
+            <button class="ghost" id="portRefresh" title="Look again">Look again</button>
           </div>
-          <p class="hint" id="portHint"></p>
+          <div class="wiz-actions">
+            <button class="primary big" id="cableNext">Continue</button>
+          </div>
+          <button class="link" id="openBtn">Already have a radio file? Open it instead</button>
         </div>
-        <div class="card">
-          <div class="step">2</div>
-          <h3>Radio</h3>
+
+        <!-- Step 2: radio -->
+        <div class="wiz-step hidden" data-step="2">
+          <h1>Which radio is it?</h1>
+          <p class="sub">Turn the radio on and we'll ask it, or pick it yourself.</p>
           <div class="model-picked" id="modelPicked">No radio chosen yet</div>
-          <div class="row">
-            <button class="primary" id="detectBtn">Find my radio</button>
-            <button class="ghost" id="pickBtn">Choose from list</button>
+          <div class="wiz-actions">
+            <button class="primary big" id="detectBtn">Find my radio</button>
+            <button class="ghost big" id="pickBtn">Choose from list</button>
           </div>
           <p class="hint">Finding it may make the radio beep or restart. That's normal.</p>
-        </div>
-        <div class="card">
-          <div class="step">3</div>
-          <h3>Get its channels</h3>
-          <div class="row">
-            <button class="primary" id="readBtn" disabled>Read from radio</button>
-            <button class="ghost" id="openBtn">Open a file</button>
+          <div class="wiz-nav">
+            <button class="link" data-goto="1">← Back</button>
+            <button class="primary" id="radioNext" disabled>Continue</button>
           </div>
-          <p class="hint">A backup is saved every time you read a radio.</p>
+        </div>
+
+        <!-- Step 3: channels -->
+        <div class="wiz-step hidden" data-step="3">
+          <h1>Get the channels from your radio</h1>
+          <p class="sub" id="readSub">We'll read everything on it and save a backup first, so you can always go back.</p>
+          <div class="wiz-actions">
+            <button class="primary big" id="readBtn" disabled>Read from radio</button>
+          </div>
+          <div class="wiz-nav">
+            <button class="link" data-goto="2">← Back</button>
+            <span></span>
+          </div>
+        </div>
+
+        <!-- Done -->
+        <div class="wiz-step hidden" data-step="4">
+          <div id="loadedCard"></div>
+          <div class="wiz-actions">
+            <button class="primary big" id="goChannels">Edit channels</button>
+            <button class="ghost big" id="goSettings">Radio settings</button>
+          </div>
+          <button class="link" data-goto="1">Start over with another radio</button>
         </div>
       </div>
-      <div class="status-card hidden" id="loadedCard"></div>
     </section>
 
     <!-- Channels -->
@@ -171,6 +197,7 @@
       <h3 id="busyTitle">Working…</h3>
       <div class="bar"><span id="busyBar"></span></div>
       <p class="hint" id="busyMsg"></p>
+      <div class="sheet-actions"><button class="ghost hidden" id="busyCancel">Cancel</button></div>
     </div>
   </div>
 

@@ -137,6 +137,7 @@ handle('backups:delete', async (file) => {
   await shell.trashItem(full);
   return true;
 });
+handle('radio:cancel', () => call('cancel'));
 handle('radio:prompts', (model) => call('prompts', { model }));
 handle('radio:getSettings', () => call('getSettings'));
 handle('radio:setSettings', (changes) => call('setSettings', { changes }));

@@ -24,6 +24,7 @@ The app talks to this process over stdin/stdout, one JSON object per line:
 import copy
 import inspect
 import json
+import queue
 import logging
 import os
 import sys
@@ -64,6 +65,7 @@ from live_adapter import LiveAdapter  # noqa: E402
 uv5gplus_retry.apply()
 
 _out_lock = threading.Lock()
+CANCEL = threading.Event()  # set by a "cancel" message to stop a search
 
 
 def emit(obj):
@@ -237,7 +239,10 @@ def cmd_detect(args, rid):
     order.sort(key=rank)
 
     weak = None
+    CANCEL.clear()
     for n, key in enumerate(order):
+        if CANCEL.is_set():
+            return {'found': False, 'cancelled': True, 'candidates': []}
         g = groups[key]
         label = '%s %s' % (g['cls'].VENDOR, g['cls'].MODEL)
         emit({'id': rid, 'event': 'progress',
@@ -723,10 +728,31 @@ def main():
     OUT.reconfigure(encoding='utf-8')
     sys.stdin.reconfigure(encoding='utf-8')
     emit({'event': 'ready', 'drivers': len(directory.DRV_TO_RADIO)})
-    for line in sys.stdin:
-        line = line.strip()
-        if line:
-            handle(line)
+    # Messages are read on their own thread so "cancel" gets through while
+    # a long job (like finding the radio) is running.
+    jobs = queue.Queue()
+
+    def reader():
+        for line in sys.stdin:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                req = json.loads(line)
+            except ValueError:
+                continue
+            if req.get('cmd') == 'cancel':
+                CANCEL.set()
+                emit({'id': req.get('id'), 'ok': True, 'result': True})
+            else:
+                jobs.put(line)
+        jobs.put(None)
+    threading.Thread(target=reader, daemon=True).start()
+    while True:
+        line = jobs.get()
+        if line is None:
+            break
+        handle(line)
 
 
 if __name__ == '__main__':

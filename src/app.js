@@ -20,8 +20,11 @@ function toast(text, kind = '') {
   toast.timer = setTimeout(() => t.classList.add('hidden'), 4200);
 }
 
-async function busy(title, fn) {
+async function busy(title, fn, cancellable = false) {
   S.busy = true;
+  $('#busyCancel').classList.toggle('hidden', !cancellable);
+  $('#busyCancel').disabled = false;
+  $('#busyCancel').textContent = 'Cancel';
   $('#busyTitle').textContent = title;
   $('#busyMsg').textContent = '';
   $('#busyBar').style.width = '0%';
@@ -32,6 +35,12 @@ async function busy(title, fn) {
     updateButtons();
   }
 }
+
+$('#busyCancel').addEventListener('click', () => {
+  $('#busyCancel').disabled = true;
+  $('#busyCancel').textContent = 'Stopping…';
+  window.api.invoke('radio:cancel').catch(() => {});
+});
 
 window.api.onProgress((p) => {
   if (typeof p.pct === 'number') $('#busyBar').style.width = `${Math.max(2, p.pct)}%`;
@@ -53,6 +62,30 @@ function show(view) {
 }
 for (const b of document.querySelectorAll('.tab')) b.addEventListener('click', () => show(b.dataset.view));
 
+// ---------- step by step ----------
+S.step = 1;
+function goStep(n) {
+  S.step = n;
+  for (const el of document.querySelectorAll('.wiz-step')) el.classList.toggle('hidden', Number(el.dataset.step) !== n);
+  for (const li of document.querySelectorAll('#stepper li')) {
+    const k = Number(li.dataset.step);
+    li.classList.toggle('on', k === n);
+    li.classList.toggle('done', k < n);
+  }
+  if (n === 3 && S.model) $('#readSub').textContent = `We'll read your ${modelLabel(S.model)} and save a backup first, so you can always go back.`;
+  updateButtons();
+}
+document.addEventListener('click', (e) => {
+  const g = e.target.closest('[data-goto]');
+  if (g) { e.preventDefault(); goStep(Number(g.dataset.goto)); }
+  const li = e.target.closest('#stepper li.done');
+  if (li) goStep(Number(li.dataset.step));
+});
+$('#cableNext').addEventListener('click', () => goStep(2));
+$('#radioNext').addEventListener('click', () => goStep(3));
+$('#goChannels').addEventListener('click', () => show('channels'));
+$('#goSettings').addEventListener('click', () => show('settings'));
+
 // ---------- cable ----------
 async function loadPorts(quiet) {
   try { S.ports = await window.api.invoke('radio:ports'); } catch (e) { if (!quiet) toast(e.message, 'bad'); return; }
@@ -63,9 +96,12 @@ async function loadPorts(quiet) {
     ? S.ports.map((p) => `<option value="${esc(p.device)}" ${p.device === S.port ? 'selected' : ''}>${esc(p.description)}${p.likelyCable ? ' - radio cable' : ''}</option>`).join('')
     : '<option value="">No cable found</option>';
   const cur = S.ports.find((p) => p.device === S.port);
-  $('#portHint').textContent = !S.ports.length
-    ? 'Plug the cable into the PC. If it still does not show, the cable driver may be missing.'
-    : cur && cur.likelyCable ? `Found your ${cur.chip} programming cable.` : 'Pick the port your programming cable is on.';
+  const found = cur && cur.likelyCable;
+  $('#portHint').className = `wiz-status ${found ? 'good' : S.ports.length ? '' : 'waiting'}`;
+  $('#portHint').innerHTML = !S.ports.length
+    ? '<b>Waiting for the cable…</b><br>Plug it into a USB port. If nothing shows up, the cable\'s driver may need installing.'
+    : found ? `<b>Found your cable</b><br>${esc(cur.chip)} programming cable on ${esc(cur.device)}`
+      : '<b>Pick your cable below</b><br>We couldn\'t tell which port is the radio cable.';
   updateButtons();
 }
 $('#portSelect').addEventListener('change', (e) => { S.port = e.target.value; localStorage.setItem('port', S.port); loadPorts(true); });
@@ -167,7 +203,8 @@ $('#detectBtn').addEventListener('click', async () => {
   if (!S.port) return toast('Plug in the programming cable first.', 'bad');
   if (!await radioReady('Before we look for your radio')) return;
   try {
-    const r = await busy('Finding your radio…', () => window.api.invoke('radio:detect', S.port));
+    const r = await busy('Finding your radio…', () => window.api.invoke('radio:detect', S.port), true);
+    if (r.cancelled) return toast('Stopped looking for the radio.');
     if (!r.found) {
       toast('No answer from the radio. Check it is on and the cable is pushed in all the way, or choose it from the list.', 'bad');
       return;
@@ -205,11 +242,10 @@ function loaded(info, how) {
   S.rows = info.memories.filter((m) => !m.empty && !m.error).map(Channels.toRow);
   S.dirty = false;
   const n = S.rows.length;
-  $('#loadedCard').classList.remove('hidden');
-  $('#loadedCard').innerHTML = `<div><b>${esc(modelLabel(info.model))}</b> · ${n} channel${n === 1 ? '' : 's'} ${how}</div>
-    ${info.backup ? `<div class="hint">Backup saved: ${esc(info.backup.split(/[\\/]/).pop())}</div>` : ''}
-    <button class="primary" id="goChannels">Edit channels</button>`;
-  $('#goChannels').addEventListener('click', () => show('channels'));
+  $('#loadedCard').innerHTML = `<h1>${esc(modelLabel(info.model))} is ready</h1>
+    <p class="sub">${n} channel${n === 1 ? '' : 's'} ${how}.</p>
+    ${info.backup ? `<p class="hint">Backup saved: ${esc(info.backup.split(/[\\/]/).pop())}</p>` : ''}`;
+  goStep(4);
   if (!S.model || S.model.id !== info.model.id) setModel(info.model);
   renderChannels();
   loadSettings();
@@ -221,7 +257,6 @@ $('#readBtn').addEventListener('click', async () => {
     const info = await busy(`Reading ${modelLabel(S.model)}…`, () => window.api.invoke('radio:download', S.port, S.model.id));
     loaded(info, 'read from the radio');
     toast('Got the channels from your radio.', 'good');
-    show('channels');
   } catch (e) { toast(e.message, 'bad'); }
 });
 async function openFile(file) {
@@ -506,6 +541,8 @@ window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault
 function updateButtons() {
   const has = !!S.radio;
   $('#readBtn').disabled = !S.port || !S.model || S.busy;
+  $('#cableNext').disabled = !S.port;
+  $('#radioNext').disabled = !S.model;
   $('#detectBtn').disabled = !S.port || S.busy;
   $('#sendBtn').disabled = !has || !S.port || S.busy;
   $('#sendBtn2').disabled = $('#sendBtn').disabled;
@@ -516,6 +553,7 @@ function updateButtons() {
 
 (async function init() {
   show('radio');
+  goStep(1);
   loadPorts(true);
   try {
     const ready = await window.api.invoke('engine:ready');
