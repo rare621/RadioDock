@@ -83,6 +83,7 @@ async function call(cmd, args = {}) {
 
 const backupDir = () => path.join(app.getPath('documents'), 'RadioDock', 'Backups');
 const profileDir = () => path.join(app.getPath('documents'), 'RadioDock', 'Radios');
+const recordingDir = () => path.join(app.getPath('documents'), 'RadioDock', 'Recordings');
 
 function handle(name, fn) {
   ipcMain.handle(name, async (_e, ...args) => {
@@ -137,6 +138,42 @@ handle('backups:delete', async (file) => {
   await shell.trashItem(full);
   return true;
 });
+// ---------- recordings from the Listen tab (only made while Record is on) ----------
+function inRecordings(file) {
+  const full = path.resolve(String(file || ''));
+  if (path.dirname(full) !== path.resolve(recordingDir()) || !/\.webm$/i.test(full)) throw new Error('That file is not a recording.');
+  return full;
+}
+handle('recordings:save', (bytes, label, startedAt) => {
+  const data = Buffer.from(bytes);
+  if (!data.length || data.length > 64e6) throw new Error('That recording is empty or too large.');
+  const d = new Date(Number(startedAt) || Date.now());
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`;
+  const safe = String(label || '').replace(/[^A-Za-z0-9 ._-]/g, '').trim().slice(0, 40) || 'Radio';
+  fs.mkdirSync(recordingDir(), { recursive: true });
+  let file = path.join(recordingDir(), `${stamp}_${safe}.webm`);
+  for (let i = 2; fs.existsSync(file); i++) file = path.join(recordingDir(), `${stamp}_${safe} (${i}).webm`);
+  fs.writeFileSync(file, data);
+  return { path: file };
+});
+handle('recordings:list', () => {
+  const dir = recordingDir();
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((n) => /\.webm$/i.test(n)); } catch {}
+  return names.map((n) => {
+    const st = fs.statSync(path.join(dir, n));
+    const m = /^(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)-(\d\d)_(.*?)(?: \(\d+\))?\.webm$/i.exec(n);
+    const time = m ? new Date(`${m[1]}T${m[2]}:${m[3]}:${m[4]}`).getTime() : st.mtimeMs;
+    return { name: n, path: path.join(dir, n), label: m ? m[5] : n.replace(/\.webm$/i, ''), time, size: st.size };
+  }).sort((a, b) => b.time - a.time);
+});
+handle('recordings:read', (file) => fs.readFileSync(inRecordings(file)));
+handle('recordings:delete', async (file) => { await shell.trashItem(inRecordings(file)); return true; });
+handle('recordings:reveal', () => {
+  fs.mkdirSync(recordingDir(), { recursive: true });
+  return shell.openPath(recordingDir());
+});
 handle('radio:cancel', () => call('cancel'));
 handle('radio:prompts', (model) => call('prompts', { model }));
 handle('radio:getSettings', () => call('getSettings'));
@@ -175,7 +212,8 @@ function createWindow() {
     title: 'RadioDock',
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#00000000', symbolColor: '#f4f5f7', height: 46 },
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    // backgroundThrottling off: the Listen tab keeps filtering static while the window is minimized.
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   win.webContents.setUserAgent(`${win.webContents.getUserAgent()} RadioDock/0.1.1 (+https://github.com/rare621/RadioDock)`);
   win.on('close', (event) => {

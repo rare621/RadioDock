@@ -1,5 +1,5 @@
 // RadioDock - SPDX-License-Identifier: GPL-3.0-or-later
-/* global Channels */
+/* global Channels, Listen, RepeaterFinder */
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -60,6 +60,7 @@ function show(view) {
   ind.style.transform = `translateX(${active.offsetLeft - 4}px)`;
   if (view === 'backups') loadBackups();
   if (view === 'repeaters') RepeaterFinder.show();
+  if (view === 'listen') Listen.show();
 }
 for (const b of document.querySelectorAll('.tab')) b.addEventListener('click', () => show(b.dataset.view));
 
@@ -547,6 +548,8 @@ window.api.onCloseRequest(() => {
   if (!S.dirty || confirm('You have channel changes that have not been saved or sent to your radio. Close RadioDock anyway?'))
     window.api.invoke('window:close').catch(() => {});
 });
+
+Listen.init({ toast, getChannelNames: () => S.rows.map((r) => r.name) });
 
 RepeaterFinder.init({
   getRadio: () => S.radio,

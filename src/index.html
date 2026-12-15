@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; media-src 'self' blob:">
   <title>RadioDock</title>
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="style.css">
@@ -17,6 +17,7 @@
       <button class="tab active" data-view="radio">Radio</button>
       <button class="tab" data-view="channels">Channels</button>
       <button class="tab" data-view="repeaters">Find Repeaters</button>
+      <button class="tab" data-view="listen">Listen<span class="live-dot hidden" id="liveDot"></span></button>
       <button class="tab" data-view="settings">Settings</button>
       <button class="tab" data-view="backups">Backups</button>
       <button class="tab" data-view="about">About</button>
@@ -140,6 +141,50 @@
       </div>
     </section>
 
+    <!-- Listen -->
+    <section class="view hidden" id="view-listen">
+      <div class="toolbar">
+        <div>
+          <h2>Listen</h2>
+          <div class="sub">Hear your radio on this PC. Static stays quiet and only voices come through.</div>
+        </div>
+        <div class="toolbar-actions">
+          <button class="ghost rec-btn" id="recBtn" disabled><span class="rec-dot"></span><span id="recLabel">Record</span></button>
+          <button class="primary" id="listenBtn">Start listening</button>
+        </div>
+      </div>
+      <div class="listen-grid">
+        <div class="listen-live">
+          <div class="live-status" id="liveStatus"><span class="live-light"></span><b id="liveText">Not listening</b><span class="hint" id="liveSub">Press Start listening.</span></div>
+          <div class="meter-row"><span>Sound level</span><div class="meter"><span id="levelBar"></span><i id="clipMark"></i></div></div>
+          <div class="meter-row"><span>Sounds like a voice</span><div class="meter voice"><span id="voiceBar"></span><i id="voiceMark"></i></div></div>
+          <p class="hint" id="levelHint">&nbsp;</p>
+          <label class="listen-field">What you're listening to
+            <input id="chanLabel" list="chanNames" placeholder="Like LOCEMS" maxlength="40" autocomplete="off">
+            <datalist id="chanNames"></datalist>
+          </label>
+          <label class="listen-field">Volume <input type="range" id="volume" min="0" max="200" value="100"></label>
+        </div>
+        <div class="listen-setup">
+          <label class="listen-field">Radio audio comes in on
+            <select id="inputSelect"></select>
+          </label>
+          <div class="set-row"><div class="label"><b>Only play voices</b><div class="doc">Keeps static quiet. Turn off to hear everything, like an open squelch.</div></div><button class="toggle on" id="gateToggle" aria-label="Only play voices"></button></div>
+          <div class="set-row"><div class="label"><b>How picky</b><div class="doc">Lower lets weak, noisy voices through. Higher blocks more static.</div></div><div class="ctrls"><input type="range" id="sensitivity" min="1" max="10" value="5"><span class="val" id="sensVal">5</span></div></div>
+          <div class="set-row"><div class="label"><b>Stay open after talking stops</b><div class="doc">So a call doesn't cut out between words.</div></div><div class="ctrls"><input type="range" id="hold" min="5" max="60" value="20"><span class="val" id="holdVal">2.0 s</span></div></div>
+          <div class="set-row"><div class="label"><b>Clean up hiss</b><div class="doc">Removes background noise and keeps just the voice sounds.</div></div><button class="toggle on" id="cleanToggle" aria-label="Clean up hiss"></button></div>
+          <div class="set-row"><div class="label"><b>Even out volume</b><div class="doc">Quiet and loud people sound about the same.</div></div><button class="toggle on" id="evenToggle" aria-label="Even out volume"></button></div>
+          <div class="listen-tip"><b>Radio setup:</b> plug the cable into the radio's <b>big</b> (speaker) jack and your PC's mic port.
+            Set the radio's squelch to <b>Off (SQL 0)</b> and the volume low, about a quarter turn. RadioDock decides what's static.</div>
+        </div>
+      </div>
+      <div class="toolbar rec-toolbar">
+        <div><h3>Recordings</h3><div class="sub">Saved only while Record is on. They stay on this PC.</div></div>
+        <div class="toolbar-actions"><button class="ghost" id="revealRec">Open folder</button></div>
+      </div>
+      <div class="list" id="recList"></div>
+    </section>
+
     <!-- Settings -->
     <section class="view hidden" id="view-settings">
       <div class="toolbar">
@@ -250,6 +295,7 @@
   <script src="channels.js"></script>
   <script src="vendor/leaflet/leaflet.js"></script>
   <script src="repeater-finder.js"></script>
+  <script src="listen.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
