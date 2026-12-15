@@ -215,7 +215,7 @@ function createWindow() {
     // backgroundThrottling off: the Listen tab keeps filtering static while the window is minimized.
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
-  win.webContents.setUserAgent(`${win.webContents.getUserAgent()} RadioDock/0.1.1 (+https://github.com/rare621/RadioDock)`);
+  win.webContents.setUserAgent(`${win.webContents.getUserAgent()} RadioDock/${app.getVersion()} (+https://github.com/rare621/RadioDock)`);
   win.on('close', (event) => {
     if (win.webContents.isLoading()) return;
     event.preventDefault();
